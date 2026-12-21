@@ -1,5 +1,5 @@
 import { Bot, Dices, Flag, Hand, PiggyBank, Sparkles, Wand2 } from 'lucide-react';
-import { bestOther, diceToRoll } from '../engine/rules.ts';
+import { bestOther, diceToRoll, nextPlayer } from '../engine/rules.ts';
 import { scoringPositions } from '../engine/scoring.ts';
 import type { Game } from '../engine/types.ts';
 import type { BotChoice } from '../engine/ai.ts';
@@ -93,14 +93,14 @@ export function DiceTable(props: Props) {
       </div>
 
       <div className={`tray ${game.phase === 'bust' ? 'tray-bust' : ''}`} role="group" aria-label="Dice just rolled">
-        {free.map((i) => (
+        {free.map((i, position) => (
           <Die
             key={i}
-            index={i}
+            index={position}
             face={showFaces ? game.dice[i].face : ((i % 6) + 1)}
             rolling={rolling}
             selected={selection.includes(i)}
-            scoring={!!scoring && scoring.has(free.indexOf(i))}
+            scoring={!!scoring && scoring.has(position)}
             dead={game.phase === 'bust'}
             picked={picked.has(i)}
             disabled={!humanTurn || game.phase !== 'choosing'}
@@ -126,9 +126,10 @@ export function DiceTable(props: Props) {
   function actions() {
     if (over) return null;
     if (game.phase === 'bust') {
+      const next = nextPlayer(game);
       return (
         <button className="btn btn-big" onClick={props.onNext} disabled={rolling}>
-          Pass the dice to {game.players[(game.current + 1) % game.players.length].name}
+          {next === null ? 'Show results' : `Pass the dice to ${game.players[next].name}`}
         </button>
       );
     }

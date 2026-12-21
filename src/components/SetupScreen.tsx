@@ -4,6 +4,7 @@ import type { BotLevel, PlayerSetup, Rules } from '../engine/types.ts';
 import { BUST_PENALTIES, DEFAULT_RULES, ENTRY_MINIMUMS, TARGETS } from '../engine/types.ts';
 import type { Setup } from '../hooks/useGame.ts';
 import { fmt, SEAT_COLORS } from '../lib/format.ts';
+import { validSeats, validRules } from '../lib/validateSave.ts';
 import { load, save } from '../lib/storage.ts';
 import { DieFace } from './Die.tsx';
 
@@ -56,8 +57,9 @@ interface Props {
 export function SetupScreen({ onStart, onResume, resumeLabel }: Props) {
   const [state, setState] = useState<Stored>(() => {
     const saved = load<Stored>(KEY, DEFAULTS);
-    const seats = Array.isArray(saved.seats) && saved.seats.length >= 2 ? saved.seats.slice(0, 6) : DEFAULTS.seats;
-    return { seats, rules: { ...DEFAULT_RULES, ...saved.rules } };
+    const seats = validSeats(saved.seats) ? saved.seats : DEFAULTS.seats;
+    const rules = { ...DEFAULT_RULES, ...saved.rules };
+    return { seats, rules: validRules(rules) ? rules : DEFAULT_RULES };
   });
   const update = (next: Stored) => {
     setState(next);

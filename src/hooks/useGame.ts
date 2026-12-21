@@ -14,6 +14,7 @@ import { cryptoRng } from '../lib/random.ts';
 import type { Settings } from '../lib/settings.ts';
 import { timing } from '../lib/settings.ts';
 import { buzz, sounds } from '../lib/sound.ts';
+import { canResume } from '../lib/validateSave.ts';
 import { loadRaw, remove, save } from '../lib/storage.ts';
 
 export interface Setup {
@@ -37,8 +38,7 @@ const SAVE_KEY = 'ten-thousand:game';
 
 export function loadSavedGame(): Saved | null {
   const saved = loadRaw<Saved>(SAVE_KEY);
-  if (!saved || saved.version !== 1 || !saved.game || saved.game.phase === 'over' || !Array.isArray(saved.game.dice)) return null;
-  return saved;
+  return saved?.version === 1 && canResume(saved.game, saved.setup) ? saved : null;
 }
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -213,8 +213,10 @@ export function useGame(settings: Settings) {
   const doNextTurn = useCallback(() => {
     const g = gameRef.current;
     if (!g || g.phase !== 'bust') return;
-    commit(nextTurn(g), false);
-    sounds.turn();
+    const next = nextTurn(g);
+    // A final bust ends the game just as a final bank does.
+    commit(next, next.phase === 'over');
+    if (next.phase !== 'over') sounds.turn();
   }, [commit]);
 
   const current = game ? game.players[game.current] : null;

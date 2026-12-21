@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bank, canBankWith, createGame, diceToRoll, keepAndRoll, nextTurn, roll, rolledFaces, selectionScore } from '../src/engine/rules.ts';
+import { bank, canBankWith, createGame, diceToRoll, keepAndRoll, nextPlayer, nextTurn, roll, rolledFaces, selectionScore } from '../src/engine/rules.ts';
 import { dice, game, human, withDice } from './helpers.ts';
 
 test('a new game starts with the first player to roll and nobody scored', () => {
@@ -64,6 +64,15 @@ test('a bust loses the turn total and passes the dice on', () => {
   assert.equal(g.phase, 'ready');
   assert.equal(g.turnTotal, 0);
   assert.ok(g.dice.every((d) => !d.kept));
+});
+
+test('a final bust ends the game instead of passing back to the leader', () => {
+  let g = bank(roll(game(3, { target: 2500 }), dice(6)), [0, 1, 2, 3, 4, 5]);
+  g = roll(g, dice(2, 2, 3, 3, 4, 6));
+  assert.equal(nextPlayer(g), 2);
+  g = roll(nextTurn(g), dice(2, 2, 3, 3, 4, 6));
+  assert.equal(nextPlayer(g), null);
+  assert.deepEqual(nextTurn(g).last, { type: 'over', winners: [0] });
 });
 
 test('banking adds the turn total, including the dice just chosen', () => {
