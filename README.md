@@ -1,3 +1,94 @@
+<a name="readme-top"></a>
+
 # Ten Thousand
 
-The classic six-dice push-your-luck game, for phone, tablet and desktop. Work in progress.
+Play it here: <https://bell-kevin.github.io/ten-thousand/>
+
+The classic push-your-luck dice game for 2 to 6 players, in your browser on a phone, tablet or computer. Roll six dice, keep the ones that score, and decide whether to roll the rest or bank your points before a bust wipes out the turn. Play against the computer, pass one device around, or mix the two. Nothing to install, no account, no ads, and the whole thing is free and open source.
+
+Ten Thousand is a traditional game played under many names, including Farkle, Zilch, Greed, Dix Mille and Hot Dice. This version uses the traditional name and the most common rules, with the usual house rules as options.
+
+## What's in it
+
+- **The full rules,** with the standard scoring table, hot dice, busts, a last round for everyone once someone reaches the target, and shared wins on a tie.
+- **Computer players at three levels.** Easy keeps every scoring die and banks early. Normal banks at sensible totals but doesn't always think about which dice to leave. Hard works out the expected value of every position in a turn and plays the best move, keeps rolling in the last round until it's ahead, and takes more risks when it's far behind someone close to winning.
+- **Pass and play** for up to six people on one device, in any mix with computer players.
+- **Made for every screen.** On a phone the dice table sits above the scores. On a tablet or computer the scores move beside the table. Phones held sideways get a side-by-side layout too. Sizes follow your text size, so large text still fits.
+- **Easy to learn.** Scoring dice glow, the buttons say how many dice you'll roll and how much you'd bank, one button picks every scoring die, and the help sheet shows the scoring table for the rules you're playing.
+- **Animated and tactile.** The dice tumble, a Bust stamp lands when nothing scores, and hot dice get a fanfare. Sound effects and vibration, with reduced motion when your device asks for it.
+- **Saves as you play,** so closing the tab doesn't lose your game.
+- **Light and dark themes,** keyboard play, and screen reader labels.
+- **Installable:** add it to your home screen and it opens full screen like an app.
+
+## How to play
+
+1. **Goal:** be the first to bank 10,000 points.
+2. **Your turn:** roll all six dice. Set aside at least one scoring die, then either roll the dice that are left or bank the points you've set aside this turn.
+3. **Bust:** if a roll has nothing that scores, you lose every point from that turn and the dice pass on.
+4. **Hot dice:** if all six dice end up set aside, you get all six back and keep adding to the same turn.
+5. **Combinations count within one roll.** Two 5s kept earlier and a third 5 on the next roll are three single 5s, not three of a kind.
+6. **Last round:** once someone banks 10,000 or more, everyone else gets one more turn to beat them. The highest score wins.
+
+### Scoring
+
+| Dice | Standard table | Classic table |
+| --- | --- | --- |
+| Each 1 | 100 | 100 |
+| Each 5 | 50 | 50 |
+| Three 1s | 1,000 | 1,000 |
+| Three 2s, 3s, 4s, 5s or 6s | 100 × the number | 100 × the number |
+| Four of a kind | 1,000 | Double three of a kind |
+| Five of a kind | 2,000 | 4 × three of a kind |
+| Six of a kind | 3,000 | 8 × three of a kind |
+| Straight (1 to 6) | 1,500 | 1,500 |
+| Three pairs | 1,500 | 1,000 |
+| Four of a kind and a pair | 1,500 | 1,000 (as three pairs) |
+| Two triplets | 2,500 | Scored as two triples |
+
+When dice could be counted more than one way, you get the higher score.
+
+### House rules
+
+These can be changed when you set up a game:
+
+| Option | Default | Alternatives |
+| --- | --- | --- |
+| Play to | 10,000 | 2,500 or 5,000 for a quicker game |
+| Scoring table | Standard | Classic |
+| To get on the board | Any score | 350, 500 or 1,000 in one turn before your first score counts |
+| Three busts in a row | No penalty | Lose 500 or 1,000 (never below zero) |
+
+The rules and their variations follow [Wikipedia's page on the game](https://en.wikipedia.org/wiki/Farkle).
+
+## Controls
+
+- **Touch or mouse:** tap the dice to keep, then Roll or Bank.
+- **Keyboard:** 1 to 6 pick the dice in the tray, A picks every scoring die, Space or Enter rolls, and B banks.
+
+## Running it yourself
+
+You need Node.js 22 or newer.
+
+```bash
+npm ci          # install exactly what package-lock.json lists
+npm run dev     # start a local server with live reload
+npm test        # run the rules and computer player tests
+npm run build   # type check, then build the site into dist/
+```
+
+Every pull request runs the lint, type check, tests and build. Every push to `main` runs the tests and the build, then deploys the site to GitHub Pages.
+
+### How the code is laid out
+
+- `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
+- `src/hooks/useGame.ts`: runs a game in the browser: rolling, computer turns, sounds and saving.
+- `src/components`: the dice table, scores, setup screen and dialogs.
+- `tests`: the scoring, rules and computer player tests, run with Node's built-in test runner.
+
+Built with React, TypeScript, Vite and Tailwind CSS.
+
+## License
+
+Free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
+
+<p align="right"><a href="#readme-top">Back to top</a></p>
