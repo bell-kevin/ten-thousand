@@ -10,6 +10,7 @@ import { bank, canBankWith, createGame, keep, nextTurn, roll, selectionScore } f
 import { keepOptions } from '../engine/scoring.ts';
 import type { Game, PlayerSetup, Rules } from '../engine/types.ts';
 import { diceWord, fmt } from '../lib/format.ts';
+import { describe, turnLabel, type Message } from '../lib/messages.ts';
 import { cryptoRng } from '../lib/random.ts';
 import type { Settings } from '../lib/settings.ts';
 import { timing } from '../lib/settings.ts';
@@ -27,12 +28,6 @@ interface Saved {
   version: 1;
 }
 
-export type Tone = 'info' | 'good' | 'bad' | 'hot';
-export interface Message {
-  text: string;
-  tone: Tone;
-}
-
 const SAVE_KEY = 'ten-thousand:game';
 
 export function loadSavedGame(): Saved | null {
@@ -42,33 +37,6 @@ export function loadSavedGame(): Saved | null {
 }
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-/** The message line for a game that has just changed. */
-function describe(g: Game): Message | null {
-  const name = (i: number) => g.players[i].name;
-  const e = g.last;
-  switch (e.type) {
-    case 'bust': {
-      const lost = e.lost > 0 ? ` and loses ${fmt(e.lost)}` : '';
-      const penalty = e.penalty > 0 ? ` Three busts in a row: ${fmt(e.penalty)} off the score.` : '';
-      return { text: `Bust! Nothing scores, so ${name(e.player)} stops${lost}.${penalty}`, tone: 'bad' };
-    }
-    case 'bank':
-      if (e.reachedTarget) {
-        return { text: `${name(e.player)} banks ${fmt(e.points)} and reaches ${fmt(e.score)}! Everyone else gets one last turn to beat it.`, tone: 'good' };
-      }
-      return { text: `${name(e.player)} banks ${fmt(e.points)}.`, tone: 'good' };
-    case 'roll':
-      if (e.hot) return { text: 'Hot dice! Every die scored, so all six are back.', tone: 'hot' };
-      return null;
-    case 'over': {
-      const winners = e.winners.map(name);
-      return { text: winners.length > 1 ? `It's a tie between ${winners.join(' and ')}!` : `${winners[0]} wins!`, tone: 'good' };
-    }
-    default:
-      return null;
-  }
-}
 
 export function useGame(settings: Settings) {
   const [game, setGame] = useState<Game | null>(null);
@@ -129,8 +97,7 @@ export function useGame(settings: Settings) {
     (cfg: Setup) => {
       reset();
       setSetup(cfg);
-      commit(createGame(cfg.players, cfg.rules), false);
-      setMessage({ text: `${cfg.players[0].name} goes first. First to ${fmt(cfg.rules.target)} wins.`, tone: 'info' });
+      commit(createGame(cfg.players, cfg.rules));
     },
     [commit, reset],
   );
@@ -142,7 +109,7 @@ export function useGame(settings: Settings) {
       const g = saved.game;
       // A game saved mid-roll comes back ready to roll.
       commit(g, false);
-      setMessage({ text: `Welcome back. It's ${g.players[g.current].name}'s turn.`, tone: 'info' });
+      setMessage({ text: `Welcome back. ${turnLabel(g.players[g.current].name)}.`, tone: 'info' });
     },
     [commit, reset],
   );
