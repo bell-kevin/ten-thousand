@@ -138,9 +138,15 @@ export function nextTurn(g: Game): Game {
   return passTurn(clone(g));
 }
 
-function passTurn(s: Game): Game {
+/** The next player, or null if this turn completes the final round. */
+export function nextPlayer(s: Game): number | null {
   const next = (s.current + 1) % s.players.length;
-  if (s.finalRound !== null && (next === s.finalRound || s.players.length === 1)) return finish(s);
+  return s.phase === 'over' || next === s.finalRound ? null : next;
+}
+
+function passTurn(s: Game): Game {
+  const next = nextPlayer(s);
+  if (next === null) return finish(s);
   s.current = next;
   s.dice = s.dice.map((d) => ({ face: d.face, kept: false }));
   s.turnTotal = 0;
