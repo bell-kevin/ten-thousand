@@ -99,13 +99,18 @@ function setAside(s: Game, indices: readonly number[]): number {
   return score.points;
 }
 
-/** Sets the chosen dice aside and rolls the rest (or all six after hot dice). */
-export function keepAndRoll(g: Game, indices: readonly number[], rng: Rng): Game {
+/** Sets the chosen dice aside, ready to roll the rest (or all six after hot dice). */
+export function keep(g: Game, indices: readonly number[]): Game {
   const s = clone(g);
   const points = setAside(s, indices);
   s.last = { type: 'keep', player: s.current, points, total: s.turnTotal };
   s.phase = 'ready';
-  return roll(s, rng);
+  return s;
+}
+
+/** Sets the chosen dice aside and rolls the rest (or all six after hot dice). */
+export function keepAndRoll(g: Game, indices: readonly number[], rng: Rng): Game {
+  return roll(keep(g, indices), rng);
 }
 
 /** Sets the chosen dice aside and adds the turn's points to the player's score. */
