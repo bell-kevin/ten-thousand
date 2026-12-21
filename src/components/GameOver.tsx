@@ -1,6 +1,7 @@
 import { Crown, Play, Settings2 } from 'lucide-react';
 import type { Game } from '../engine/types.ts';
 import { fmt, SEAT_COLORS } from '../lib/format.ts';
+import { resultText } from '../lib/messages.ts';
 import { Dialog } from './Dialog.tsx';
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
 export function GameOver({ game, open, onClose, onAgain, onNew }: Props) {
   const order = game.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score);
   const winners = game.winners.map((i) => game.players[i].name);
-  const title = winners.length > 1 ? `A tie: ${winners.join(' and ')}` : `${winners[0]} wins!`;
+  const title = resultText(winners);
   // Equal scores share a place.
   const places = order.map(({ p }) => order.findIndex((o) => o.p.score === p.score) + 1);
   return (
