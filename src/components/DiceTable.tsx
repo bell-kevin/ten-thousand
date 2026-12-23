@@ -48,7 +48,10 @@ export function DiceTable(props: Props) {
 
   const lastRound = game.finalRound !== null && !over;
   const toBeat = lastRound ? bestOther(game, game.current) : 0;
-  const shown = (game.phase === 'choosing' && humanTurn && hint) || message;
+  // While a person picks dice the hint leads, except that news like hot dice stays until they pick one.
+  const picking = game.phase === 'choosing' && humanTurn;
+  const news = message && message.tone !== 'info' && selection.length === 0 ? message : null;
+  const shown = (picking && (news ?? hint)) || message;
 
   return (
     <section className="table" style={{ ['--pc' as string]: color }} aria-label="Dice table">
@@ -134,6 +137,8 @@ export function DiceTable(props: Props) {
         </button>
       );
     }
+    // A person's own roll: the message line already says it's rolling, so just hold the space.
+    if (rolling && player.kind === 'human') return <div className="actions-hold" aria-hidden="true" />;
     if (!humanTurn) {
       return (
         <p className="waiting">

@@ -492,6 +492,14 @@ select {
   color: var(--felt-text);
   min-width: 0;
 }
+/* Tablets held upright: bigger dice to fill the width. */
+@media (min-width: 40rem) and (max-width: 51.99rem) {
+  .table {
+    --die-size: min(6rem, 11.5vw);
+    padding: 1.25rem;
+    gap: 0.9rem;
+  }
+}
 @media (min-width: 52rem) {
   .table {
     --die-size: min(5rem, calc((100vw - 30rem) / 8));
@@ -777,6 +785,15 @@ select {
 }
 .actions > .btn-big {
   width: 100%;
+}
+.actions-hold {
+  min-height: 3.5rem;
+}
+/* On the felt, a button that can't be pressed yet should look switched off. */
+.actions .btn:disabled {
+  opacity: 0.4;
+  filter: saturate(0.25);
+  box-shadow: none;
 }
 .action-row {
   width: 100%;
