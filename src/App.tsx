@@ -323,7 +323,10 @@ function TopBar(props: { settings: Settings; onHome?: () => void; onSettings: ()
     <header className={`topbar ${onHome ? 'topbar-game' : ''}`}>
       <div className="brand">
         <Logo size={30} />
-        <span>Ten Thousand</span>
+        <span className="brand-full">Ten Thousand</span>
+        <span className="brand-short" aria-hidden="true">
+          10,000
+        </span>
       </div>
       <nav className="topbar-actions">
         {onHome && (
