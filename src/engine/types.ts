@@ -39,6 +39,8 @@ export interface PlayerSetup {
   name: string;
   kind: 'human' | 'bot';
   level: BotLevel;
+  /** In an online game, the token of the phone this person plays from. Absent for people at the host's phone. */
+  remote?: string;
 }
 
 export interface Player extends PlayerSetup {

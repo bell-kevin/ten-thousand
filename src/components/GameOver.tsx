@@ -10,9 +10,13 @@ interface Props {
   onClose: () => void;
   onAgain: () => void;
   onNew: () => void;
+  /** Labels for an online game: the host goes back to the waiting room; a joined phone can only leave. */
+  newLabel?: string;
+  /** On a joined phone the host decides what happens next. */
+  guest?: boolean;
 }
 
-export function GameOver({ game, open, onClose, onAgain, onNew }: Props) {
+export function GameOver({ game, open, onClose, onAgain, onNew, newLabel = 'New setup', guest = false }: Props) {
   const order = game.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score);
   const winners = game.winners.map((i) => game.players[i].name);
   const title = resultText(winners);
@@ -24,14 +28,23 @@ export function GameOver({ game, open, onClose, onAgain, onNew }: Props) {
       open={open}
       onClose={onClose}
       footer={
-        <>
-          <button className="btn btn-ghost" onClick={onNew}>
-            <Settings2 size={18} aria-hidden="true" /> New setup
-          </button>
-          <button className="btn btn-primary" onClick={onAgain} autoFocus>
-            <Play size={18} aria-hidden="true" /> Play again
-          </button>
-        </>
+        guest ? (
+          <>
+            <span className="muted small foot-note">If the host starts another game, it shows up here.</span>
+            <button className="btn btn-ghost" onClick={onNew}>
+              {newLabel}
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="btn btn-ghost" onClick={onNew}>
+              <Settings2 size={18} aria-hidden="true" /> {newLabel}
+            </button>
+            <button className="btn btn-primary" onClick={onAgain} autoFocus>
+              <Play size={18} aria-hidden="true" /> Play again
+            </button>
+          </>
+        )
       }
     >
       <ol className="podium">

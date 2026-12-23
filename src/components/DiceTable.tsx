@@ -25,6 +25,10 @@ interface Props {
   onKeepAndRoll: () => void;
   onBank: () => void;
   onNext: () => void;
+  /** Online: the player whose turn it is plays from this phone, so the header says "Your turn". */
+  mine?: boolean;
+  /** Online: whether this phone may pass the dice on after a bust. */
+  canPass?: boolean;
 }
 
 export function DiceTable(props: Props) {
@@ -61,7 +65,7 @@ export function DiceTable(props: Props) {
             {player.kind === 'bot' ? <Bot size={18} /> : <Hand size={18} />}
           </span>
           <div className="whose-text">
-            <strong>{over ? 'Game over' : turnLabel(player.name)}</strong>
+            <strong>{over ? 'Game over' : (props.mine ? 'Your turn' : turnLabel(player.name))}</strong>
             <span>
               {over
                 ? 'Thanks for playing'
@@ -132,7 +136,7 @@ export function DiceTable(props: Props) {
       const next = nextPlayer(game);
       const name = next === null ? null : game.players[next].name;
       return (
-        <button className="btn btn-big" onClick={props.onNext} disabled={rolling}>
+        <button className="btn btn-big" onClick={props.onNext} disabled={rolling || props.canPass === false}>
           {name === null ? 'See results' : name === 'You' ? 'Take the dice' : `Pass the dice to ${name}`}
         </button>
       );

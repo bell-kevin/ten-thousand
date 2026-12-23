@@ -1,28 +1,54 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CircleHelp, Home, Settings as SettingsIcon, Volume2, VolumeX } from 'lucide-react';
+import { CircleHelp, Home, Settings as SettingsIcon, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { DiceTable } from './components/DiceTable.tsx';
 import { Dialog } from './components/Dialog.tsx';
 import { GameOver } from './components/GameOver.tsx';
+import { HostLobby } from './components/HostLobby.tsx';
+import { GuestEnded, JoinScreen } from './components/JoinScreen.tsx';
 import { RulesDialog } from './components/RulesDialog.tsx';
 import { Scoreboard } from './components/Scoreboard.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { Logo, SetupScreen } from './components/SetupScreen.tsx';
+import type { Rules } from './engine/types.ts';
 import { DEFAULT_RULES } from './engine/types.ts';
 import { loadSavedGame, useGame } from './hooks/useGame.ts';
+import { useWakeLock } from './hooks/useWakeLock.ts';
 import type { Settings } from './lib/settings.ts';
 import { loadSettings, saveSettings } from './lib/settings.ts';
 import { setSoundEnabled } from './lib/sound.ts';
+import { load, save } from './lib/storage.ts';
+import { validRules } from './lib/validateSave.ts';
+import { cleanName, normalizeCode } from './online/protocol.ts';
+import { useGuest } from './online/useGuest.ts';
+import { useHost } from './online/useHost.ts';
 
 const THEME = { light: '#f3efe6', dark: '#11151a' };
+const NAME_KEY = 'ten-thousand:online-name';
+
+/** 'local': everyone at this device. 'host': this phone runs an online game. 'join': this phone joined one. */
+type Mode = 'local' | 'host' | 'join';
+
+/** A code in the address (?join=ABCDE) opens the join screen with it filled in. */
+const codeFromAddress = () => normalizeCode(new URLSearchParams(window.location.search).get('join') ?? '');
+
+/** The rules last used on the setup screen, as a starting point for an online game. */
+function lastRules(): Rules {
+  const rules = { ...DEFAULT_RULES, ...load<{ rules?: Rules }>('ten-thousand:setup', {}).rules };
+  return validRules(rules) ? rules : DEFAULT_RULES;
+}
 
 export default function App() {
   const [settings, setSettings] = useState<Settings>(loadSettings);
-  const g = useGame(settings);
+  const [mode, setMode] = useState<Mode>(() => (codeFromAddress() ? 'join' : 'local'));
+  const host = useHost();
+  const guest = useGuest(settings);
+  const g = useGame(settings, mode === 'host' ? host.room.connected : null);
   const [saved, setSaved] = useState(loadSavedGame);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [overDismissed, setOverDismissed] = useState(false);
+  const [onlineName, setOnlineName] = useState(() => load(NAME_KEY, { name: '' }).name);
 
   const changeSettings = useCallback((s: Settings) => {
     setSettings(s);
@@ -43,13 +69,35 @@ export default function App() {
     return () => media.removeEventListener('change', apply);
   }, [settings]);
 
-  const { game } = g;
+  // Hosting: taps from joined phones go to the game, and every change goes back out to them.
+  const { setAction, broadcast } = host;
+  useEffect(() => setAction(g.remoteAction), [setAction, g.remoteAction]);
+  useEffect(() => {
+    if (mode !== 'host' || !g.game) return;
+    broadcast({ game: g.game, rolling: g.rolling, botPick: g.botPick, message: g.message, selection: g.selection, connected: host.room.connected });
+  }, [mode, g.game, g.rolling, g.botPick, g.message, g.selection, host.room.connected, broadcast]);
+
+  // Keep the screen on while hosting or playing online, so the game doesn't stall.
+  useWakeLock(mode === 'host' ? host.room.status === 'open' : mode === 'join' && (guest.phase === 'lobby' || guest.phase === 'playing'));
+
+  // On a joined phone the game comes from the host; otherwise it runs here.
+  const joined = mode === 'join' && (guest.phase === 'playing' || (guest.phase === 'ended' && !!guest.view.game));
+  const play = joined ? guest.view : g;
+  const game = mode === 'join' ? (joined ? guest.view.game : null) : g.game;
   const dialogOpen = rulesOpen || settingsOpen || confirmLeave;
+
+  // A new game from the host reopens the end-of-game sheet next time.
+  const gameKey = game ? `${game.players.length}:${game.turn === 1 && game.rolls === 0}` : '';
+  const [overFor, setOverFor] = useState('');
+  if (game && game.phase !== 'over' && overDismissed && overFor !== gameKey) {
+    setOverFor(gameKey);
+    setOverDismissed(false);
+  }
 
   // Keyboard: 1 to 6 pick dice, A picks every scoring die, Space or Enter rolls, B banks.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!game || dialogOpen || !g.humanTurn || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!game || dialogOpen || !play.humanTurn || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement;
       if (target.closest('input, select, textarea')) return;
       const key = e.key.toLowerCase();
@@ -57,22 +105,53 @@ export default function App() {
         // A focused button answers Space and Enter itself.
         if (target.closest('button')) return;
         e.preventDefault();
-        if (game.phase === 'ready') g.roll();
-        else if (game.phase === 'choosing' && g.score) g.keepAndRoll();
-      } else if (key === 'r' && game.phase === 'ready') g.roll();
-      else if (key === 'b' && game.phase === 'choosing' && g.bankable) g.bank();
-      else if (key === 'a' && game.phase === 'choosing') g.selectBest();
+        if (game.phase === 'ready') play.roll();
+        else if (game.phase === 'choosing' && play.score) play.keepAndRoll();
+      } else if (key === 'r' && game.phase === 'ready') play.roll();
+      else if (key === 'b' && game.phase === 'choosing' && play.bankable) play.bank();
+      else if (key === 'a' && game.phase === 'choosing') play.selectBest();
       else if (/^[1-6]$/.test(key) && game.phase === 'choosing') {
         const free = game.dice.flatMap((d, i) => (d.kept ? [] : [i]));
         const index = free[Number(key) - 1];
-        if (index !== undefined) g.toggle(index);
+        if (index !== undefined) play.toggle(index);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [game, g, dialogOpen]);
+  }, [game, play, dialogOpen]);
 
+  const clearAddress = () => {
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  };
+  const changeName = (name: string) => {
+    setOnlineName(name);
+    save(NAME_KEY, { name });
+    if (mode === 'host') host.setHostName(cleanName(name) || 'Host');
+  };
+
+  const toLocal = () => {
+    g.quit();
+    if (mode === 'host') host.close();
+    if (mode === 'join') guest.leave();
+    clearAddress();
+    setMode('local');
+    setSaved(loadSavedGame());
+    setOverDismissed(false);
+    setConfirmLeave(false);
+  };
   const startNew = () => {
+    if (mode !== 'local') {
+      if (mode === 'host') {
+        // Back to the waiting room with the same friends.
+        g.quit();
+        host.backToLobby();
+        setOverDismissed(false);
+        setConfirmLeave(false);
+        return;
+      }
+      toLocal();
+      return;
+    }
     g.quit();
     setSaved(null);
     setOverDismissed(false);
@@ -83,11 +162,21 @@ export default function App() {
     setOverDismissed(false);
     g.start(g.setup);
   };
+  const startHosting = () => {
+    setMode('host');
+    void host.open(cleanName(onlineName) || 'Host', lastRules());
+  };
+  const startOnlineGame = () => {
+    if (!host.room.rules) return;
+    host.start();
+    setOverDismissed(false);
+    g.start({ players: host.players(), rules: host.room.rules });
+  };
 
   const topBar = (
     <TopBar
       settings={settings}
-      onHome={game ? () => (game.phase === 'over' ? startNew() : setConfirmLeave(true)) : undefined}
+      onHome={game ? () => (game.phase === 'over' && mode === 'local' ? startNew() : setConfirmLeave(true)) : undefined}
       onSettings={() => setSettingsOpen(true)}
       onRules={() => setRulesOpen(true)}
       onSound={() => changeSettings({ ...settings, sound: !settings.sound })}
@@ -101,64 +190,102 @@ export default function App() {
   );
 
   if (!game) {
+    let screen;
+    if (mode === 'host') {
+      screen = <HostLobby host={host} hostName={onlineName} onHostName={changeName} onStart={startOnlineGame} onCancel={toLocal} />;
+    } else if (mode === 'join') {
+      screen = <JoinScreen guest={guest} initialCode={codeFromAddress()} name={onlineName} onName={changeName} onBack={toLocal} />;
+    } else {
+      screen = (
+        <SetupScreen
+          onStart={(setup) => {
+            setOverDismissed(false);
+            g.start(setup);
+          }}
+          onResume={saved ? () => g.resume(saved) : undefined}
+          resumeLabel={saved ? `Resume game (${saved.game.players[saved.game.current].name} to play)` : undefined}
+          onHost={startHosting}
+          onJoin={() => setMode('join')}
+        />
+      );
+    }
     return (
       <div className="app">
         {topBar}
-        <main className="setup-wrap">
-          <SetupScreen
-            onStart={(setup) => {
-              setOverDismissed(false);
-              g.start(setup);
-            }}
-            onResume={saved ? () => g.resume(saved) : undefined}
-            resumeLabel={saved ? `Resume game (${saved.game.players[saved.game.current].name} to play)` : undefined}
-          />
-        </main>
+        <main className="setup-wrap">{screen}</main>
         {dialogs}
       </div>
     );
   }
 
   const over = game.phase === 'over';
+  const current = game.players[game.current];
+  const me = mode === 'host' ? 'host' : mode === 'join' ? guest.token : null;
+  const mine = mode === 'host' ? current.kind === 'human' && !current.remote : mode === 'join' ? current.remote === guest.token : false;
+  const connected = mode === 'host' ? host.room.connected : mode === 'join' ? guest.connected : null;
+  const hostName = game.players.find((p) => p.kind === 'human' && !p.remote)?.name ?? 'the host';
   return (
     <div className="app">
       {topBar}
       <main className="game">
+        {mode !== 'local' && (
+          <p className="online-strip">
+            <Wifi size={16} aria-hidden="true" />
+            {mode === 'host'
+              ? `Online game, room ${host.room.code ?? ''}. ${connectedText(game.players.filter((p) => p.remote).length, host.room.connected.length)}`
+              : `Online game hosted by ${hostName}.`}
+          </p>
+        )}
+        {mode === 'join' && guest.phase === 'ended' && <GuestEnded guest={guest} onBack={toLocal} />}
         <DiceTable
           game={game}
-          selection={g.selection}
-          rolling={g.rolling}
-          botPick={g.botPick}
-          humanTurn={g.humanTurn}
+          selection={play.selection}
+          rolling={play.rolling}
+          botPick={play.botPick}
+          humanTurn={play.humanTurn}
           hints={settings.hints}
-          message={g.message}
-          hint={g.hint}
-          score={g.score}
-          bankable={g.bankable}
-          onToggle={g.toggle}
-          onBest={g.selectBest}
-          onRoll={g.roll}
-          onKeepAndRoll={g.keepAndRoll}
-          onBank={g.bank}
-          onNext={g.nextTurn}
+          message={play.message}
+          hint={play.hint}
+          score={play.score}
+          bankable={play.bankable}
+          onToggle={play.toggle}
+          onBest={play.selectBest}
+          onRoll={play.roll}
+          onKeepAndRoll={play.keepAndRoll}
+          onBank={play.bank}
+          onNext={play.nextTurn}
+          mine={mine}
+          canPass={mode !== 'join' || mine}
         />
-        <Scoreboard game={game} />
+        <Scoreboard game={game} connected={connected} me={me} />
         {over && overDismissed && (
           <div className="over-actions">
-            <button className="btn btn-primary" onClick={playAgain}>
-              Play again
-            </button>
+            {mode !== 'join' && (
+              <button className="btn btn-primary" onClick={playAgain}>
+                Play again
+              </button>
+            )}
             <button className="btn btn-ghost" onClick={startNew}>
-              New setup
+              {mode === 'host' ? 'Back to the room' : mode === 'join' ? 'Leave' : 'New setup'}
             </button>
           </div>
         )}
       </main>
 
-      {over && <GameOver game={game} open={!overDismissed} onClose={() => setOverDismissed(true)} onAgain={playAgain} onNew={startNew} />}
+      {over && (
+        <GameOver
+          game={game}
+          open={!overDismissed}
+          onClose={() => setOverDismissed(true)}
+          onAgain={playAgain}
+          onNew={startNew}
+          newLabel={mode === 'host' ? 'Back to the room' : mode === 'join' ? 'Leave' : 'New setup'}
+          guest={mode === 'join'}
+        />
+      )}
       {dialogs}
       <Dialog
-        title="Leave this game?"
+        title={mode === 'local' ? 'Leave this game?' : 'Leave the online game?'}
         open={confirmLeave}
         onClose={() => setConfirmLeave(false)}
         footer={
@@ -166,16 +293,28 @@ export default function App() {
             <button className="btn btn-ghost" onClick={() => setConfirmLeave(false)}>
               Keep playing
             </button>
-            <button className="btn btn-primary" onClick={startNew}>
-              Leave and start over
+            <button className="btn btn-primary" onClick={mode === 'local' ? startNew : toLocal}>
+              {mode === 'local' ? 'Leave and start over' : mode === 'host' ? 'End it for everyone' : 'Leave'}
             </button>
           </>
         }
       >
-        <p>This game will be lost. To come back to it later instead, just close the page: it saves as you play.</p>
+        <p>
+          {mode === 'local'
+            ? 'This game will be lost. To come back to it later instead, just close the page: it saves as you play.'
+            : mode === 'host'
+              ? 'Your phone runs this game, so leaving ends it for everyone who joined.'
+              : 'The others can carry on: the computer plays your turns while you’re gone.'}
+        </p>
       </Dialog>
     </div>
   );
+}
+
+function connectedText(phones: number, connected: number): string {
+  if (phones === 0) return '';
+  if (connected === phones) return phones === 1 ? 'The other phone is connected.' : `All ${phones} phones are connected.`;
+  return `${connected} of ${phones} phones connected.`;
 }
 
 function TopBar(props: { settings: Settings; onHome?: () => void; onSettings: () => void; onRules: () => void; onSound: () => void }) {

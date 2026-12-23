@@ -4,7 +4,7 @@
 
 Play it here: <https://bell-kevin.github.io/ten-thousand/>
 
-The classic push-your-luck dice game for 2 to 6 players, in your browser on a phone, tablet or computer. Roll six dice, keep the ones that score, and decide whether to roll the rest or bank your points before a bust wipes out the turn. Play against the computer, pass one device around, or mix the two. Nothing to install, no account, no ads, and the whole thing is free and open source.
+The classic push-your-luck dice game for 2 to 6 players, in your browser on a phone, tablet or computer. Roll six dice, keep the ones that score, and decide whether to roll the rest or bank your points before a bust wipes out the turn. Play against the computer, pass one device around, play online with friends on their own phones, or mix them. Nothing to install, no account, no ads, and the whole thing is free and open source.
 
 Ten Thousand is a traditional game played under many names, including Farkle, Zilch, Greed, Dix Mille and Hot Dice. This version uses the traditional name and the most common rules, with the usual house rules as options.
 
@@ -13,6 +13,7 @@ Ten Thousand is a traditional game played under many names, including Farkle, Zi
 - **The full rules,** with the standard scoring table, hot dice, busts, a last round for everyone once someone reaches the target, and shared wins on a tie.
 - **Computer players at three levels.** Easy keeps every scoring die and banks early. Normal banks at sensible totals but doesn't always think about which dice to leave. Hard works out the expected value of every position in a turn and plays the best move, keeps rolling in the last round until it's ahead, and takes more risks when it's far behind someone close to winning.
 - **Pass and play** for up to six people on one device, in any mix with computer players.
+- **Online play, free:** one phone hosts and shares a five-letter code or a link, and friends join from their own phones, anywhere. Add computer players to fill seats. No accounts and nothing to pay (see [Online play](#online-play)).
 - **Made for every screen.** On a phone the dice table sits above the scores. On a tablet or computer the scores move beside the table. Phones held sideways get a side-by-side layout too. Sizes follow your text size, so large text still fits.
 - **Easy to learn.** Scoring dice glow, the buttons say how many dice you'll roll and how much you'd bank, one button picks every scoring die, and the help sheet shows the scoring table for the rules you're playing.
 - **Animated and tactile.** The dice tumble, a Bust stamp lands when nothing scores, and hot dice get a fanfare. Sound effects and vibration, with reduced motion when your device asks for it.
@@ -60,6 +61,26 @@ These can be changed when you set up a game:
 
 The rules and their variations follow [Wikipedia's page on the game](https://en.wikipedia.org/wiki/Farkle).
 
+## Online play
+
+1. One person taps **Host a game**. Their phone shows a five-letter room code, with buttons to share or copy a link.
+2. Everyone else opens the game on their own phone, taps **Join with a code** and types the code (or just opens the link), then their name.
+3. The host can add computer players and change the rules, then taps **Start game**.
+
+How it works, and what it relies on:
+
+- **Phones talk to each other directly** over WebRTC, the same technology video calls use. The game itself never passes through a server.
+- **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other, and its free relay servers help when a direct path is hard to find. Nobody needs an account, and it costs nothing.
+- **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. The game keeps the host's screen on where the browser allows it, but if the host closes the page, the game ends for everyone.
+- **Dropped connections:** if a phone loses its connection, the computer plays that person's turns until they tap **Reconnect**.
+
+Limits to know about:
+
+- Some networks block direct connections between devices, like some work, school or hotel Wi-Fi and a few mobile carriers. If joining times out, switching one phone between Wi-Fi and mobile data usually fixes it.
+- The free PeerJS server comes with no promise that it's always up. If hosting fails with "Can't reach the free connection service", try again a little later.
+- Online games aren't saved, since the other phones can't be brought back with them. Games on one device still are.
+- Up to six players in total, as in a game on one device.
+
 ## Controls
 
 - **Touch or mouse:** tap the dice to keep, then Roll or Bank.
@@ -81,11 +102,12 @@ Every pull request runs the lint, type check, tests and build. Every push to `ma
 ### How the code is laid out
 
 - `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
-- `src/hooks/useGame.ts`: runs a game in the browser: rolling, computer turns, sounds and saving.
+- `src/hooks/useGame.ts`: runs a game in the browser: rolling, computer turns, sounds and saving. In an online game it runs on the host's phone.
+- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, and `useHost.ts` and `useGuest.ts` connect them to the screens.
 - `src/components`: the dice table, scores, setup screen and dialogs.
-- `tests`: the scoring, rules and computer player tests, run with Node's built-in test runner.
+- `tests`: the scoring, rules, computer player and online room tests, run with Node's built-in test runner.
 
-Built with React, TypeScript, Vite and Tailwind CSS.
+Built with React, TypeScript, Vite, Tailwind CSS and PeerJS.
 
 ## License
 

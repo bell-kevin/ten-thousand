@@ -1,0 +1,146 @@
+/**
+ * The network for online play, using PeerJS: phones talk to each other
+ * directly over WebRTC, and PeerJS's free public server (0.peerjs.com) only
+ * introduces them. Nothing to sign up for and nothing to pay. PeerJS is
+ * loaded only when someone hosts or joins, so the rest of the game stays light.
+ */
+import type { DataConnection, Peer } from 'peerjs';
+import type { HostSession, Link } from './host.ts';
+import type { GuestMessage } from './protocol.ts';
+import { newCode, PEER_PREFIX } from './protocol.ts';
+
+const loadPeer = () => import('peerjs').then((m) => m.Peer);
+
+/** A plain-words reason for a PeerJS error. */
+function explain(type: string | undefined): string {
+  switch (type) {
+    case 'peer-unavailable':
+      return 'No game has that code right now. Check the code, and that the host still has the game open.';
+    case 'browser-incompatible':
+      return 'This browser can’t play online. Try an up-to-date Chrome, Safari, Firefox or Edge.';
+    case 'network':
+    case 'server-error':
+    case 'socket-error':
+    case 'socket-closed':
+      return 'Can’t reach the free connection service. Check your internet connection and try again.';
+    default:
+      return 'Something went wrong with the connection. Try again.';
+  }
+}
+
+export interface HostNetwork {
+  code: string;
+  stop(): void;
+}
+
+/** Opens a room for joined phones. Tries a new code if the first is taken. */
+export async function hostRoom(session: HostSession, onError: (text: string) => void): Promise<HostNetwork> {
+  const PeerCtor = await loadPeer();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const code = newCode();
+    const peer: Peer = new PeerCtor(PEER_PREFIX + code, { debug: 0 });
+    const result = await new Promise<'ok' | 'taken' | string>((resolve) => {
+      peer.once('open', () => resolve('ok'));
+      peer.once('error', (err: { type?: string }) => resolve(err.type === 'unavailable-id' ? 'taken' : explain(err.type)));
+    });
+    if (result === 'taken') {
+      peer.destroy();
+      continue;
+    }
+    if (result !== 'ok') {
+      peer.destroy();
+      throw new Error(result);
+    }
+    peer.on('connection', (conn: DataConnection) => {
+      const link: Link = {
+        send: (m) => {
+          if (conn.open) void conn.send(m);
+        },
+        close: () => conn.close(),
+      };
+      let opened = false;
+      conn.on('open', () => {
+        opened = true;
+        session.open(link);
+      });
+      conn.on('data', (data) => {
+        if (opened) session.receive(link, data);
+      });
+      conn.on('close', () => session.drop(link));
+      conn.on('error', () => session.drop(link));
+    });
+    // Losing the line to the introduction server doesn't drop connected phones; reconnect so new ones can join.
+    peer.on('disconnected', () => {
+      if (!peer.destroyed) peer.reconnect();
+    });
+    peer.on('error', (err: { type?: string }) => {
+      if (err.type !== 'peer-unavailable') onError(explain(err.type));
+    });
+    return {
+      code,
+      stop: () => {
+        session.close();
+        setTimeout(() => peer.destroy(), 300);
+      },
+    };
+  }
+  throw new Error('Couldn’t get a free room code. Try again.');
+}
+
+export interface GuestHandlers {
+  open(): void;
+  message(raw: unknown): void;
+  /** The connection ended (or never opened); `reason` is set when we know why. */
+  close(reason?: string): void;
+}
+
+export interface GuestNetwork {
+  send(message: GuestMessage): void;
+  stop(): void;
+}
+
+/** Connects to a host's room. */
+export async function joinRoom(code: string, handlers: GuestHandlers): Promise<GuestNetwork> {
+  const PeerCtor = await loadPeer();
+  const peer: Peer = new PeerCtor({ debug: 0 });
+  let conn: DataConnection | null = null;
+  let ended = false;
+  const end = (reason?: string) => {
+    if (ended) return;
+    ended = true;
+    window.clearTimeout(timer);
+    handlers.close(reason);
+    setTimeout(() => peer.destroy(), 300);
+  };
+  // Phones on some networks can't reach each other directly; don't leave them waiting forever.
+  const timer = window.setTimeout(
+    () => end('Couldn’t reach the host’s phone. Some networks block direct connections between phones; try switching one phone between Wi-Fi and mobile data.'),
+    20000,
+  );
+  peer.on('open', () => {
+    conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
+    conn.on('open', () => {
+      window.clearTimeout(timer);
+      handlers.open();
+    });
+    conn.on('data', (data) => handlers.message(data));
+    conn.on('close', () => end());
+    conn.on('error', () => end());
+  });
+  peer.on('disconnected', () => {
+    // Already connected phones keep playing; only reconnect to the introduction server if still trying.
+    if (!conn?.open && !peer.destroyed) peer.reconnect();
+  });
+  peer.on('error', (err: { type?: string }) => end(explain(err.type)));
+  return {
+    send: (m) => {
+      if (conn?.open) void conn.send(m);
+    },
+    stop: () => {
+      ended = true;
+      window.clearTimeout(timer);
+      conn?.close();
+      setTimeout(() => peer.destroy(), 300);
+    },
+  };
+}
