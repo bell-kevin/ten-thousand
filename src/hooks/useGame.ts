@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { chooseBotAction } from '../engine/ai.ts';
 import type { BotChoice } from '../engine/ai.ts';
 import { bank, canBankWith, createGame, keep, nextTurn, roll, selectionScore } from '../engine/rules.ts';
-import { keepOptions } from '../engine/scoring.ts';
-import type { Game, PlayerSetup, Rules } from '../engine/types.ts';
-import { diceWord, fmt } from '../lib/format.ts';
+import type { Game, Player, PlayerSetup, Rules } from '../engine/types.ts';
 import { describe, turnLabel, type Message } from '../lib/messages.ts';
+import { bestSelection, cleanIndices, selectionHint } from '../lib/play.ts';
+import type { GuestMessage } from '../online/protocol.ts';
 import { cryptoRng } from '../lib/random.ts';
 import type { Settings } from '../lib/settings.ts';
 import { timing } from '../lib/settings.ts';
@@ -38,7 +38,15 @@ export function loadSavedGame(): Saved | null {
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-export function useGame(settings: Settings) {
+/** A person at this device (not a computer, and not someone on their own phone). */
+const atThisDevice = (p: Player) => p.kind === 'human' && !p.remote;
+
+/**
+ * Runs a game on this device. In an online game this is the host's phone:
+ * `connected` lists the joined phones that are connected, and a person whose
+ * phone has dropped out is played by a normal computer until they're back.
+ */
+export function useGame(settings: Settings, connected: string[] | null = null) {
   const [game, setGame] = useState<Game | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [selection, setSelection] = useState<number[]>([]);
@@ -81,7 +89,8 @@ export function useGame(settings: Settings) {
 
   // Save after every change, so closing the tab keeps the game.
   useEffect(() => {
-    if (game && setup && game.phase !== 'over' && !rolling) save(SAVE_KEY, { game, setup, version: 1 } satisfies Saved);
+    // Online games aren't saved: the other phones can't be brought back with them.
+    if (game && setup && game.phase !== 'over' && !rolling && !game.players.some((p) => p.remote)) save(SAVE_KEY, { game, setup, version: 1 } satisfies Saved);
   }, [game, setup, rolling]);
 
   const reset = useCallback(() => {
@@ -187,8 +196,9 @@ export function useGame(settings: Settings) {
   }, [commit]);
 
   const current = game ? game.players[game.current] : null;
-  const botTurn = !!game && game.phase !== 'over' && current?.kind === 'bot';
-  const humanTurn = !!game && game.phase !== 'over' && current?.kind === 'human' && !rolling;
+  const away = !!current?.remote && !(connected ?? []).includes(current.remote);
+  const botTurn = !!game && game.phase !== 'over' && (current?.kind === 'bot' || away);
+  const humanTurn = !!game && game.phase !== 'over' && !!current && atThisDevice(current) && !rolling;
 
   // Computer players: roll, think, show which dice they keep, then act.
   useEffect(() => {
@@ -199,7 +209,8 @@ export function useGame(settings: Settings) {
       id = window.setTimeout(doRoll, t.think * 0.6);
     } else if (game.phase === 'choosing') {
       if (!botPick) {
-        id = window.setTimeout(() => setBotPick(chooseBotAction(game, game.players[game.current].level)), t.think);
+        const p = game.players[game.current];
+        id = window.setTimeout(() => setBotPick(chooseBotAction(game, p.kind === 'bot' ? p.level : 'normal')), t.think);
       } else {
         id = window.setTimeout(() => (botPick.bank ? doBank(botPick.keep) : doKeepAndRoll(botPick.keep)), t.think * 0.8);
       }
@@ -229,33 +240,39 @@ export function useGame(settings: Settings) {
   /** Picks every scoring die (the most points this roll can make). */
   const selectBest = useCallback(() => {
     const g = gameRef.current;
-    if (!g || g.phase !== 'choosing' || !humanTurn) return;
-    const free = g.dice.flatMap((d, i) => (d.kept ? [] : [i]));
-    const opts = keepOptions(
-      free.map((i) => g.dice[i].face),
-      g.rules.table,
-    );
-    if (opts.length === 0) return;
-    const best = opts.reduce((a, b) => (b.points > a.points || (b.points === a.points && b.indices.length > a.indices.length) ? b : a));
+    if (!g || !humanTurn) return;
+    const best = bestSelection(g);
+    if (best.length === 0) return;
     sounds.pick();
-    setSelection(best.indices.map((i) => free[i]));
+    setSelection(best);
   }, [humanTurn]);
+
+  /** A tap from a joined phone. Only the phone whose turn it is can act, and only when this device could. */
+  const remoteAction = useCallback(
+    (token: string, m: Exclude<GuestMessage, { t: 'hello' }>) => {
+      const g = gameRef.current;
+      if (!g || g.phase === 'over' || rolling || g.players[g.current].remote !== token) return;
+      if (m.t === 'select') {
+        if (g.phase === 'choosing') setSelection(cleanIndices(m.indices).filter((i) => !g.dice[i].kept));
+        return;
+      }
+      const indices = cleanIndices(m.indices);
+      if (m.act === 'roll') doRoll();
+      else if (m.act === 'keep') doKeepAndRoll(indices);
+      else if (m.act === 'bank') doBank(indices);
+      else if (m.act === 'next') doNextTurn();
+    },
+    [rolling, doRoll, doKeepAndRoll, doBank, doNextTurn],
+  );
 
   const score = useMemo(() => (game ? selectionScore(game, selection) : null), [game, selection]);
   const bankable = !!game && !!score && canBankWith(game, score.points);
 
   /** A hint for the player picking dice. */
-  const hint = useMemo<Message | null>(() => {
-    if (!game || !humanTurn || game.phase !== 'choosing') return null;
-    if (selection.length === 0) return { text: 'Tap the dice you want to keep. At least one has to score.', tone: 'info' };
-    if (!score) return { text: 'One or more of those dice don’t score on their own.', tone: 'bad' };
-    const left = game.dice.filter((d) => !d.kept).length - selection.length;
-    const roll = left === 0 ? 'all six dice again (hot dice)' : diceWord(left);
-    if (!bankable) {
-      return { text: `Worth ${fmt(score.points)}. You need ${fmt(game.rules.entryMinimum)} in one turn to get on the board, so roll ${roll}.`, tone: 'info' };
-    }
-    return { text: `Worth ${fmt(score.points)}. Roll ${roll}, or bank ${fmt(game.turnTotal + score.points)}.`, tone: 'info' };
-  }, [game, humanTurn, selection, score, bankable]);
+  const hint = useMemo<Message | null>(
+    () => (game && humanTurn ? selectionHint(game, selection, score, bankable) : null),
+    [game, humanTurn, selection, score, bankable],
+  );
 
   return {
     game,
@@ -279,5 +296,6 @@ export function useGame(settings: Settings) {
     keepAndRoll: () => doKeepAndRoll(selection),
     bank: () => doBank(selection),
     nextTurn: doNextTurn,
+    remoteAction,
   };
 }

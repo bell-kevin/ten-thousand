@@ -53,6 +53,14 @@ export function RulesDialog({ open, onClose, rules }: Props) {
           <li>Once someone banks {fmt(rules.target)} or more, everyone else gets one more turn. The highest score then wins, and a tie is shared.</li>
         </ul>
 
+        <h3>Playing online</h3>
+        <ul>
+          <li>One person taps Host a game and shares the code or link. Everyone else taps Join with a code on their own phone.</li>
+          <li>The host’s phone runs the game, so keep it open with the screen on until the end.</li>
+          <li>If someone’s connection drops, the computer plays their turns until they tap Reconnect.</li>
+          <li>Phones connect to each other directly. A few networks, like some work or school Wi-Fi, block that; switching between Wi-Fi and mobile data usually helps.</li>
+        </ul>
+
         <h3>Controls</h3>
         <ul>
           <li>Tap the dice to keep, then Roll or Bank.</li>

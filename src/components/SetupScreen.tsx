@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Bot, Play, Plus, RotateCcw, Trash2, User, Users } from 'lucide-react';
+import { Bot, LogIn, Play, Plus, RotateCcw, Trash2, User, Users, Wifi } from 'lucide-react';
 import type { BotLevel, PlayerSetup, Rules } from '../engine/types.ts';
-import { BUST_PENALTIES, DEFAULT_RULES, ENTRY_MINIMUMS, TARGETS } from '../engine/types.ts';
+import { DEFAULT_RULES } from '../engine/types.ts';
 import type { Setup } from '../hooks/useGame.ts';
-import { fmt, SEAT_COLORS } from '../lib/format.ts';
+import { SEAT_COLORS } from '../lib/format.ts';
 import { validSeats, validRules } from '../lib/validateSave.ts';
 import { load, save } from '../lib/storage.ts';
 import { DieFace } from './Die.tsx';
+import { RuleFields } from './RuleFields.tsx';
 
 const KEY = 'ten-thousand:setup';
 
@@ -52,9 +53,13 @@ interface Props {
   onStart: (setup: Setup) => void;
   onResume?: () => void;
   resumeLabel?: string;
+  /** Opens a room for friends on their own phones. */
+  onHost: () => void;
+  /** Joins a friend's room with a code. */
+  onJoin: () => void;
 }
 
-export function SetupScreen({ onStart, onResume, resumeLabel }: Props) {
+export function SetupScreen({ onStart, onResume, resumeLabel, onHost, onJoin }: Props) {
   const [state, setState] = useState<Stored>(() => {
     const saved = load<Stored>(KEY, DEFAULTS);
     const seats = validSeats(saved.seats) ? saved.seats : DEFAULTS.seats;
@@ -66,7 +71,6 @@ export function SetupScreen({ onStart, onResume, resumeLabel }: Props) {
     save(KEY, next);
   };
   const setSeat = (i: number, patch: Partial<Seat>) => update({ ...state, seats: state.seats.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
-  const setRule = <K extends keyof Rules>(key: K, value: Rules[K]) => update({ ...state, rules: { ...state.rules, [key]: value } });
 
   const start = () => {
     const players: PlayerSetup[] = state.seats.map((s, i) => ({ kind: s.kind, level: s.level, name: seatName(state.seats, i) }));
@@ -88,6 +92,19 @@ export function SetupScreen({ onStart, onResume, resumeLabel }: Props) {
           <RotateCcw size={20} aria-hidden="true" /> {resumeLabel ?? 'Resume game'}
         </button>
       )}
+
+      <section className="card online-card">
+        <h2>Play online</h2>
+        <p className="muted small">Each person plays on their own phone. One hosts and shares a code; the others join with it. Free, no accounts.</p>
+        <div className="presets">
+          <button className="preset" onClick={onHost}>
+            <Wifi size={18} aria-hidden="true" /> <span>Host a game</span>
+          </button>
+          <button className="preset" onClick={onJoin}>
+            <LogIn size={18} aria-hidden="true" /> <span>Join with a code</span>
+          </button>
+        </div>
+      </section>
 
       <section className="card">
         <h2>Quick start</h2>
@@ -149,51 +166,7 @@ export function SetupScreen({ onStart, onResume, resumeLabel }: Props) {
 
       <section className="card">
         <h2>Rules</h2>
-        <div className="field">
-          <span className="field-label">Play to</span>
-          <div className="segmented" role="radiogroup" aria-label="Play to">
-            {TARGETS.map((t) => (
-              <button key={t} role="radio" aria-checked={rules.target === t} className={rules.target === t ? 'on' : ''} onClick={() => setRule('target', t)}>
-                {fmt(t)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <span className="field-label">Scoring table</span>
-          <div className="segmented" role="radiogroup" aria-label="Scoring table">
-            {(['standard', 'classic'] as const).map((t) => (
-              <button key={t} role="radio" aria-checked={rules.table === t} className={rules.table === t ? 'on' : ''} onClick={() => setRule('table', t)}>
-                {t === 'standard' ? 'Standard' : 'Classic'}
-              </button>
-            ))}
-          </div>
-          <small className="muted">
-            {rules.table === 'standard'
-              ? 'Four, five and six of a kind score 1,000, 2,000 and 3,000. Three pairs and a straight score 1,500.'
-              : 'Each die past three of a kind doubles its score. Three pairs score 1,000 and a straight 1,500.'}
-          </small>
-        </div>
-        <label className="field field-inline">
-          <span className="field-label">To get on the board</span>
-          <select value={rules.entryMinimum} onChange={(e) => setRule('entryMinimum', Number(e.target.value))}>
-            {ENTRY_MINIMUMS.map((m) => (
-              <option key={m} value={m}>
-                {m === 0 ? 'Any score' : `${fmt(m)} in one turn`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field field-inline">
-          <span className="field-label">Three busts in a row</span>
-          <select value={rules.threeBustPenalty} onChange={(e) => setRule('threeBustPenalty', Number(e.target.value))}>
-            {BUST_PENALTIES.map((m) => (
-              <option key={m} value={m}>
-                {m === 0 ? 'No penalty' : `Lose ${fmt(m)}`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <RuleFields rules={rules} onChange={(r) => update({ ...state, rules: r })} />
       </section>
 
       <button className="btn btn-primary btn-big start-btn" onClick={start}>

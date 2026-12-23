@@ -2,7 +2,15 @@ import { Bot, Crown, User } from 'lucide-react';
 import type { Game } from '../engine/types.ts';
 import { fmt, SEAT_COLORS } from '../lib/format.ts';
 
-export function Scoreboard({ game }: { game: Game }) {
+interface Props {
+  game: Game;
+  /** Online: tokens of joined phones that are connected; anyone else with a phone is away. */
+  connected?: string[] | null;
+  /** Online: this phone's token, or 'host' on the host's phone, to mark the viewer's own row. */
+  me?: string | null;
+}
+
+export function Scoreboard({ game, connected = null, me = null }: Props) {
   const top = Math.max(...game.players.map((p) => p.score));
   const over = game.phase === 'over';
   return (
@@ -27,7 +35,11 @@ export function Scoreboard({ game }: { game: Game }) {
                 {winner ? <Crown size={15} /> : p.kind === 'bot' ? <Bot size={15} /> : <User size={15} />}
               </span>
               <span className="score-name">
-                <span className="score-name-text">{p.name}</span>
+                <span className="score-name-text">
+                  {p.name}
+                  {me && (p.remote ? p.remote === me : me === 'host' && p.kind === 'human') && <span className="score-you"> (you)</span>}
+                </span>
+                {connected && p.remote && !connected.includes(p.remote) && <small className="score-tag">Away: the computer plays for now</small>}
                 {game.finalRound === i && <small className="score-tag">Reached {fmt(game.rules.target)}</small>}
                 {!p.onBoard && <small className="score-tag">Not on the board</small>}
                 {p.busts > 0 && game.rules.threeBustPenalty > 0 && <small className="score-tag">Busts in a row: {p.busts}</small>}
