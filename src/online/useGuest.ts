@@ -9,13 +9,30 @@ import type { Message } from '../lib/messages.ts';
 import { bestSelection, selectionHint } from '../lib/play.ts';
 import type { Settings } from '../lib/settings.ts';
 import { buzz, sounds } from '../lib/sound.ts';
-import { load, save } from '../lib/storage.ts';
+import { load, loadRaw, save } from '../lib/storage.ts';
 import type { GuestNetwork } from './peer.ts';
 import { joinRoom } from './peer.ts';
 import type { LobbySeat, Snapshot } from './protocol.ts';
 import { newToken, PROTOCOL, readHostMessage } from './protocol.ts';
 
 const TOKEN_KEY = 'ten-thousand:token';
+/** Which tab of this browser last got into which room. Tabs share the token, so only one can hold the seat. */
+const ACTIVE_KEY = 'ten-thousand:active-tab';
+const TAB_ID = Math.random().toString(36).slice(2);
+
+interface ActiveTab {
+  tab: string;
+  code: string;
+  at: number;
+}
+
+/** True when another tab of this browser got into the same room after this one did. */
+function anotherTabTookOver(code: string, since: number): boolean {
+  const a = loadRaw<ActiveTab>(ACTIVE_KEY);
+  return !!a && a.tab !== TAB_ID && a.code === code && a.at >= since;
+}
+
+const STEPPED_ASIDE = 'This game is open in another tab or window, so this one stepped aside. Tap Reconnect to play here instead.';
 
 /** This phone's token, kept so a dropped connection can take back the same seat. */
 function myToken(): string {
@@ -28,6 +45,14 @@ function myToken(): string {
 
 export type GuestPhase = 'idle' | 'connecting' | 'lobby' | 'playing' | 'ended';
 
+/** How long a phone keeps trying to get back in by itself (while its screen is on) before showing Reconnect. */
+const REJOIN_FOR_MS = 60000;
+/** How often a joined phone checks that the host still answers, and how long it waits for the answer. */
+const CHECK_EVERY_MS = 20000;
+const CHECK_WAIT_MS = 6000;
+/** Coming back to the page after switching apps: wait only briefly for the host before rejoining. */
+const RETURN_WAIT_MS = 2500;
+
 export function useGuest(settings: Settings) {
   const [phase, setPhase] = useState<GuestPhase>('idle');
   const [reason, setReason] = useState<string | null>(null);
@@ -35,22 +60,98 @@ export function useGuest(settings: Settings) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [join, setJoin] = useState<{ code: string; name: string } | null>(null);
   const [token] = useState(myToken);
+  /** True while the phone is getting back into the room by itself after a drop. */
+  const [rejoining, setRejoining] = useState(false);
   const net = useRef<GuestNetwork | null>(null);
   /** Set once the host has said why we're done, so the hang-up that follows doesn't replace the reason. */
   const told = useRef(false);
+  /** Set once the host has let this phone in, so a later drop means "get back in" rather than "couldn't join". */
+  const inRoom = useRef(false);
+  /** The current run of automatic tries: when it began (0 when none), how many so far, the next one, and the last reason. */
+  const retrySince = useRef(0);
+  const retryTries = useRef(0);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryWhy = useRef<string | undefined>(undefined);
+  /** When a "still there?" check was sent and not yet answered. */
+  const checkSent = useRef(0);
+  /** When the host last answered. */
+  const lastAnswer = useRef(0);
+  /** How long the current check waits for an answer. */
+  const checkWait = useRef(CHECK_WAIT_MS);
+  /** When this tab last got into the room. */
+  const welcomedAt = useRef(0);
+  const roomCode = useRef('');
+  const again = useRef<() => void>(() => {});
 
   const stop = useCallback(() => {
     net.current?.stop();
     net.current = null;
   }, []);
 
+  const stopRetrying = useCallback(() => {
+    window.clearTimeout(retryTimer.current);
+    retrySince.current = 0;
+    retryTries.current = 0;
+    retryWhy.current = undefined;
+    setRejoining(false);
+  }, []);
+
+  /** The host let this seat in from another tab, which closed this tab's link: don't fight over it. */
+  const steppedAside = useCallback(() => {
+    if (!welcomedAt.current || !anotherTabTookOver(roomCode.current, welcomedAt.current)) return false;
+    window.clearTimeout(retryTimer.current);
+    retrySince.current = 0;
+    retryTries.current = 0;
+    inRoom.current = false;
+    checkSent.current = 0;
+    setRejoining(false);
+    setReason(STEPPED_ASIDE);
+    setPhase('ended');
+    return true;
+  }, []);
+
+  /** Lost the room: try to get back in by itself, and give up only after a while. */
+  const dropped = useCallback((why?: string) => {
+    checkSent.current = 0;
+    if (steppedAside()) return;
+    if (!retrySince.current) retrySince.current = Date.now();
+    if (why) retryWhy.current = why;
+    window.clearTimeout(retryTimer.current);
+    if (Date.now() - retrySince.current > REJOIN_FOR_MS) {
+      const last = retryWhy.current;
+      const tries = retryTries.current;
+      retrySince.current = 0;
+      retryTries.current = 0;
+      retryWhy.current = undefined;
+      setRejoining(false);
+      setReason(
+        last && tries <= 1
+          ? last
+          : 'Couldn’t get back into the game. The host’s phone may have locked or left the game. Ask the host to open the game again, then tap Reconnect.',
+      );
+      setPhase('ended');
+      return;
+    }
+    setRejoining(true);
+    const n = retryTries.current;
+    const wait = n === 0 ? 300 : Math.min(1000 * 2 ** (n - 1), 5000);
+    retryTries.current = n + 1;
+    retryTimer.current = window.setTimeout(() => again.current(), wait);
+  }, [steppedAside]);
+
   const connect = useCallback(
-    async (code: string, name: string) => {
+    async (code: string, name: string, automatic = false) => {
       stop();
       setJoin({ code, name });
+      roomCode.current = code;
       told.current = false;
-      setPhase('connecting');
-      setReason(null);
+      checkSent.current = 0;
+      if (!automatic) {
+        stopRetrying();
+        inRoom.current = false;
+        setPhase('connecting');
+        setReason(null);
+      }
       const mine: { n: GuestNetwork | null } = { n: null };
       try {
         const n = await joinRoom(code, {
@@ -58,8 +159,17 @@ export function useGuest(settings: Settings) {
           message: (raw) => {
             const m = readHostMessage(raw);
             if (!m || net.current !== mine.n) return;
-            if (m.t === 'welcome') setPhase((p) => (p === 'playing' ? p : 'lobby'));
-            else if (m.t === 'lobby') {
+            if (m.t === 'welcome') {
+              inRoom.current = true;
+              checkSent.current = 0;
+              lastAnswer.current = Date.now();
+              if (!welcomedAt.current || Date.now() - welcomedAt.current > 1000) {
+                welcomedAt.current = Date.now();
+                save(ACTIVE_KEY, { tab: TAB_ID, code, at: welcomedAt.current } satisfies ActiveTab);
+              }
+              stopRetrying();
+              setPhase((p) => (p === 'playing' ? p : 'lobby'));
+            } else if (m.t === 'lobby') {
               setLobby({ seats: m.seats, rules: m.rules });
               setSnap(null);
               setPhase('lobby');
@@ -68,6 +178,8 @@ export function useGuest(settings: Settings) {
               setPhase('playing');
             } else if (m.t === 'refused' || m.t === 'closed') {
               told.current = true;
+              inRoom.current = false;
+              stopRetrying();
               setReason(m.t === 'closed' ? 'The host ended the game.' : m.reason);
               setPhase('ended');
               stop();
@@ -77,6 +189,10 @@ export function useGuest(settings: Settings) {
             if (net.current !== mine.n && mine.n !== null) return;
             net.current = null;
             if (told.current) return;
+            if (inRoom.current) {
+              dropped(why);
+              return;
+            }
             setReason(why ?? 'Lost the connection to the host’s phone.');
             setPhase('ended');
           },
@@ -84,24 +200,87 @@ export function useGuest(settings: Settings) {
         mine.n = n;
         net.current = n;
       } catch (e) {
-        setReason(e instanceof Error ? e.message : String(e));
-        setPhase('ended');
+        if (inRoom.current) dropped(e instanceof Error ? e.message : String(e));
+        else {
+          setReason(e instanceof Error ? e.message : String(e));
+          setPhase('ended');
+        }
       }
     },
-    [stop, token],
+    [stop, stopRetrying, dropped, token],
   );
 
+  useEffect(() => {
+    again.current = () => {
+      if (join && !steppedAside()) void connect(join.code, join.name, true);
+    };
+  }, [connect, join, steppedAside]);
+
   const leave = useCallback(() => {
+    stopRetrying();
+    inRoom.current = false;
+    welcomedAt.current = 0;
     stop();
     setPhase('idle');
     setSnap(null);
     setLobby(null);
     setReason(null);
-  }, [stop]);
+  }, [stop, stopRetrying]);
 
   const reconnect = useCallback(() => {
     if (join) void connect(join.code, join.name);
   }, [connect, join]);
+
+  // Keep checking that the host still answers, and act at once when the screen comes back on:
+  // phones often lose the link while locked without either side being told.
+  const inGame = phase === 'lobby' || phase === 'playing';
+  useEffect(() => {
+    if (!inGame || !join) return;
+    const check = (now = false) => {
+      if (document.visibilityState !== 'visible') return;
+      if (retrySince.current) {
+        if (now) {
+          // Back on screen while getting back in: start a fresh run of tries at once.
+          retrySince.current = Date.now();
+          retryTries.current = 0;
+          dropped();
+        }
+        return;
+      }
+      if (!net.current) return;
+      if (checkSent.current) {
+        if (Date.now() - checkSent.current > checkWait.current) {
+          // The host didn't answer: the link is dead even if it still looks open.
+          stop();
+          dropped();
+        }
+        return;
+      }
+      if (now || Date.now() - lastAnswer.current > CHECK_EVERY_MS) {
+        // Saying hello again is answered with "welcome" (and the game), by this version and older ones.
+        checkSent.current = Date.now();
+        checkWait.current = now ? RETURN_WAIT_MS : CHECK_WAIT_MS;
+        net.current.send({ t: 'hello', v: PROTOCOL, name: join.name, token });
+      }
+    };
+    const soon = () => {
+      check(true);
+      window.setTimeout(() => check(), RETURN_WAIT_MS + 200);
+      window.setTimeout(() => check(), CHECK_WAIT_MS + 200);
+    };
+    const tick = window.setInterval(() => check(), 2000);
+    document.addEventListener('visibilitychange', soon);
+    window.addEventListener('pageshow', soon);
+    window.addEventListener('online', soon);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', soon);
+      window.removeEventListener('pageshow', soon);
+      window.removeEventListener('online', soon);
+    };
+  }, [inGame, join, token, stop, dropped]);
+
+  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 
   useEffect(() => () => net.current?.stop(), []);
 
@@ -183,6 +362,7 @@ export function useGuest(settings: Settings) {
     connect,
     leave,
     reconnect,
+    rejoining,
     connected: snap?.connected ?? [],
     view: {
       game,

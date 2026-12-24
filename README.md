@@ -72,7 +72,7 @@ How it works, and what it relies on:
 - **Phones talk to each other directly** over WebRTC, the same technology video calls use. The game itself never passes through a server.
 - **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other, and its free relay servers help when a direct path is hard to find. Nobody needs an account, and it costs nothing.
 - **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. The game keeps the host's screen on where the browser allows it, but if the host closes the page, the game ends for everyone.
-- **Dropped connections:** if a phone loses its connection, the computer plays that person's turns until they tap **Reconnect**.
+- **Dropped connections:** if a phone loses its connection, it gets back into the game by itself, and the computer plays that person's turns until it does. A phone also checks every so often that the host still answers, and right away when its screen comes back on. **Reconnect** only shows if it can't get back in for about a minute.
 
 Limits to know about:
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CircleHelp, Home, Settings as SettingsIcon, Volume2, VolumeX, Wifi } from 'lucide-react';
+import { CircleHelp, Home, Loader2, Settings as SettingsIcon, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { DiceTable } from './components/DiceTable.tsx';
 import { Dialog } from './components/Dialog.tsx';
 import { GameOver } from './components/GameOver.tsx';
@@ -229,11 +229,13 @@ export default function App() {
       {topBar}
       <main className="game">
         {mode !== 'local' && (
-          <p className="online-strip">
-            <Wifi size={16} aria-hidden="true" />
+          <p className="online-strip" role="status">
+            {mode === 'join' && guest.rejoining ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Wifi size={16} aria-hidden="true" />}
             {mode === 'host'
               ? `Online game, room ${host.room.code ?? ''}. ${connectedText(game.players.filter((p) => p.remote).length, host.room.connected.length)}`
-              : `Online game hosted by ${hostName}.`}
+              : guest.rejoining
+                ? 'The connection dropped. Getting back in…'
+                : `Online game hosted by ${hostName}.`}
           </p>
         )}
         {mode === 'join' && guest.phase === 'ended' && <GuestEnded guest={guest} onBack={toLocal} />}

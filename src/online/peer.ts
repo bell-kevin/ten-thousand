@@ -11,6 +11,9 @@ import { newCode, PEER_PREFIX } from './protocol.ts';
 
 const loadPeer = () => import('peerjs').then((m) => m.Peer);
 
+/** PeerJS errors about the line to the introduction server, not about the link between phones. */
+const SERVER_TROUBLE = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']);
+
 /** A plain-words reason for a PeerJS error. */
 function explain(type: string | undefined): string {
   switch (type) {
@@ -34,7 +37,7 @@ export interface HostNetwork {
 }
 
 /** Opens a room for joined phones. Tries a new code if the first is taken. */
-export async function hostRoom(session: HostSession, onError: (text: string) => void): Promise<HostNetwork> {
+export async function hostRoom(session: HostSession, onError: (text: string | null) => void): Promise<HostNetwork> {
   const PeerCtor = await loadPeer();
   for (let attempt = 0; attempt < 4; attempt++) {
     const code = newCode();
@@ -69,16 +72,47 @@ export async function hostRoom(session: HostSession, onError: (text: string) => 
       conn.on('close', () => session.drop(link));
       conn.on('error', () => session.drop(link));
     });
-    // Losing the line to the introduction server doesn't drop connected phones; reconnect so new ones can join.
+    // Losing the line to the introduction server doesn't drop connected phones, but dropped phones
+    // need it to get back in. So keep trying to get it back, and right away when the screen comes back on.
+    let retry: number | undefined;
+    const revive = () => {
+      window.clearTimeout(retry);
+      if (peer.destroyed || !peer.disconnected) return;
+      try {
+        peer.reconnect();
+      } catch {
+        /* tried again below */
+      }
+      retry = window.setTimeout(revive, 5000);
+    };
+    const onShow = () => {
+      if (document.visibilityState === 'visible') revive();
+    };
     peer.on('disconnected', () => {
-      if (!peer.destroyed) peer.reconnect();
+      retry = window.setTimeout(revive, 300);
+    });
+    peer.on('open', () => {
+      window.clearTimeout(retry);
+      onError(null);
     });
     peer.on('error', (err: { type?: string }) => {
-      if (err.type !== 'peer-unavailable') onError(explain(err.type));
+      if (err.type === 'peer-unavailable') return;
+      onError(explain(err.type));
+      if (peer.disconnected) {
+        window.clearTimeout(retry);
+        retry = window.setTimeout(revive, 3000);
+      }
     });
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('pageshow', revive);
+    window.addEventListener('online', revive);
     return {
       code,
       stop: () => {
+        window.clearTimeout(retry);
+        document.removeEventListener('visibilitychange', onShow);
+        window.removeEventListener('pageshow', revive);
+        window.removeEventListener('online', revive);
         session.close();
         setTimeout(() => peer.destroy(), 300);
       },
@@ -131,7 +165,13 @@ export async function joinRoom(code: string, handlers: GuestHandlers): Promise<G
     // Already connected phones keep playing; only reconnect to the introduction server if still trying.
     if (!conn?.open && !peer.destroyed) peer.reconnect();
   });
-  peer.on('error', (err: { type?: string }) => end(explain(err.type)));
+  peer.on('error', (err: { type?: string }) => {
+    // Once the game link is open, the introduction server isn't needed any more. Its line drops now
+    // and then (mobile networks close quiet ones), and PeerJS reports that as an error; ending the game
+    // link over it used to throw players out of a game that was still working.
+    if (conn?.open && SERVER_TROUBLE.has(err.type ?? '')) return;
+    end(explain(err.type));
+  });
   return {
     send: (m) => {
       if (conn?.open) void conn.send(m);
