@@ -33,6 +33,8 @@ const REJOIN_FOR_MS = 60000;
 /** How often a joined phone checks that the host still answers, and how long it waits for the answer. */
 const CHECK_EVERY_MS = 20000;
 const CHECK_WAIT_MS = 6000;
+/** Coming back to the page after switching apps: wait only briefly for the host before rejoining. */
+const RETURN_WAIT_MS = 2500;
 
 export function useGuest(settings: Settings) {
   const [phase, setPhase] = useState<GuestPhase>('idle');
@@ -57,6 +59,8 @@ export function useGuest(settings: Settings) {
   const checkSent = useRef(0);
   /** When the host last answered. */
   const lastAnswer = useRef(0);
+  /** How long the current check waits for an answer. */
+  const checkWait = useRef(CHECK_WAIT_MS);
   const again = useRef<() => void>(() => {});
 
   const stop = useCallback(() => {
@@ -204,7 +208,7 @@ export function useGuest(settings: Settings) {
       }
       if (!net.current) return;
       if (checkSent.current) {
-        if (Date.now() - checkSent.current > CHECK_WAIT_MS) {
+        if (Date.now() - checkSent.current > checkWait.current) {
           // The host didn't answer: the link is dead even if it still looks open.
           stop();
           dropped();
@@ -214,11 +218,13 @@ export function useGuest(settings: Settings) {
       if (now || Date.now() - lastAnswer.current > CHECK_EVERY_MS) {
         // Saying hello again is answered with "welcome" (and the game), by this version and older ones.
         checkSent.current = Date.now();
+        checkWait.current = now ? RETURN_WAIT_MS : CHECK_WAIT_MS;
         net.current.send({ t: 'hello', v: PROTOCOL, name: join.name, token });
       }
     };
     const soon = () => {
       check(true);
+      window.setTimeout(() => check(), RETURN_WAIT_MS + 200);
       window.setTimeout(() => check(), CHECK_WAIT_MS + 200);
     };
     const tick = window.setInterval(() => check(), 2000);
