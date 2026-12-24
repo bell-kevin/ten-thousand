@@ -57,7 +57,7 @@ export function RulesDialog({ open, onClose, rules }: Props) {
         <ul>
           <li>One person taps Host a game and shares the code or link. Everyone else taps Join with a code on their own phone.</li>
           <li>The host’s phone runs the game, so keep it open with the screen on until the end.</li>
-          <li>If someone’s connection drops, the computer plays their turns until they tap Reconnect.</li>
+          <li>If someone’s connection drops, their phone gets back in by itself, and the computer plays their turns until it does. Keep the game open on the host’s phone the whole time.</li>
           <li>Phones connect to each other directly. A few networks, like some work or school Wi-Fi, block that; switching between Wi-Fi and mobile data usually helps.</li>
         </ul>
 

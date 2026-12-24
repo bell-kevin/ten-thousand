@@ -25,7 +25,8 @@ export function JoinScreen({ guest, initialCode, name, onName, onBack }: Props) 
         <section className="card">
           <h2>You’re in</h2>
           <p className="room-status">
-            <Loader2 size={18} className="spin" aria-hidden="true" /> Waiting for {host?.name ?? 'the host'} to start the game…
+            <Loader2 size={18} className="spin" aria-hidden="true" />{' '}
+            {guest.rejoining ? 'The connection dropped. Getting back in…' : `Waiting for ${host?.name ?? 'the host'} to start the game…`}
           </p>
           <ol className="seats">
             {lobby.seats.map((s, i) => (
