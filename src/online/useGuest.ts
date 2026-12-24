@@ -9,13 +9,30 @@ import type { Message } from '../lib/messages.ts';
 import { bestSelection, selectionHint } from '../lib/play.ts';
 import type { Settings } from '../lib/settings.ts';
 import { buzz, sounds } from '../lib/sound.ts';
-import { load, save } from '../lib/storage.ts';
+import { load, loadRaw, save } from '../lib/storage.ts';
 import type { GuestNetwork } from './peer.ts';
 import { joinRoom } from './peer.ts';
 import type { LobbySeat, Snapshot } from './protocol.ts';
 import { newToken, PROTOCOL, readHostMessage } from './protocol.ts';
 
 const TOKEN_KEY = 'ten-thousand:token';
+/** Which tab of this browser last got into which room. Tabs share the token, so only one can hold the seat. */
+const ACTIVE_KEY = 'ten-thousand:active-tab';
+const TAB_ID = Math.random().toString(36).slice(2);
+
+interface ActiveTab {
+  tab: string;
+  code: string;
+  at: number;
+}
+
+/** True when another tab of this browser got into the same room after this one did. */
+function anotherTabTookOver(code: string, since: number): boolean {
+  const a = loadRaw<ActiveTab>(ACTIVE_KEY);
+  return !!a && a.tab !== TAB_ID && a.code === code && a.at >= since;
+}
+
+const STEPPED_ASIDE = 'This game is open in another tab or window, so this one stepped aside. Tap Reconnect to play here instead.';
 
 /** This phone's token, kept so a dropped connection can take back the same seat. */
 function myToken(): string {
@@ -61,6 +78,9 @@ export function useGuest(settings: Settings) {
   const lastAnswer = useRef(0);
   /** How long the current check waits for an answer. */
   const checkWait = useRef(CHECK_WAIT_MS);
+  /** When this tab last got into the room. */
+  const welcomedAt = useRef(0);
+  const roomCode = useRef('');
   const again = useRef<() => void>(() => {});
 
   const stop = useCallback(() => {
@@ -76,9 +96,24 @@ export function useGuest(settings: Settings) {
     setRejoining(false);
   }, []);
 
+  /** The host let this seat in from another tab, which closed this tab's link: don't fight over it. */
+  const steppedAside = useCallback(() => {
+    if (!welcomedAt.current || !anotherTabTookOver(roomCode.current, welcomedAt.current)) return false;
+    window.clearTimeout(retryTimer.current);
+    retrySince.current = 0;
+    retryTries.current = 0;
+    inRoom.current = false;
+    checkSent.current = 0;
+    setRejoining(false);
+    setReason(STEPPED_ASIDE);
+    setPhase('ended');
+    return true;
+  }, []);
+
   /** Lost the room: try to get back in by itself, and give up only after a while. */
   const dropped = useCallback((why?: string) => {
     checkSent.current = 0;
+    if (steppedAside()) return;
     if (!retrySince.current) retrySince.current = Date.now();
     if (why) retryWhy.current = why;
     window.clearTimeout(retryTimer.current);
@@ -102,12 +137,13 @@ export function useGuest(settings: Settings) {
     const wait = n === 0 ? 300 : Math.min(1000 * 2 ** (n - 1), 5000);
     retryTries.current = n + 1;
     retryTimer.current = window.setTimeout(() => again.current(), wait);
-  }, []);
+  }, [steppedAside]);
 
   const connect = useCallback(
     async (code: string, name: string, automatic = false) => {
       stop();
       setJoin({ code, name });
+      roomCode.current = code;
       told.current = false;
       checkSent.current = 0;
       if (!automatic) {
@@ -127,6 +163,10 @@ export function useGuest(settings: Settings) {
               inRoom.current = true;
               checkSent.current = 0;
               lastAnswer.current = Date.now();
+              if (!welcomedAt.current || Date.now() - welcomedAt.current > 1000) {
+                welcomedAt.current = Date.now();
+                save(ACTIVE_KEY, { tab: TAB_ID, code, at: welcomedAt.current } satisfies ActiveTab);
+              }
               stopRetrying();
               setPhase((p) => (p === 'playing' ? p : 'lobby'));
             } else if (m.t === 'lobby') {
@@ -172,13 +212,14 @@ export function useGuest(settings: Settings) {
 
   useEffect(() => {
     again.current = () => {
-      if (join) void connect(join.code, join.name, true);
+      if (join && !steppedAside()) void connect(join.code, join.name, true);
     };
-  }, [connect, join]);
+  }, [connect, join, steppedAside]);
 
   const leave = useCallback(() => {
     stopRetrying();
     inRoom.current = false;
+    welcomedAt.current = 0;
     stop();
     setPhase('idle');
     setSnap(null);
