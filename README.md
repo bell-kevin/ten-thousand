@@ -13,11 +13,11 @@ Ten Thousand is a traditional game played under many names, including Farkle, Zi
 - **The full rules,** with the standard scoring table, hot dice, busts, a last round for everyone once someone reaches the target, and shared wins on a tie.
 - **Computer players at three levels.** Easy keeps every scoring die and banks early. Normal banks at sensible totals but doesn't always think about which dice to leave. Hard works out the expected value of every position in a turn and plays the best move, keeps rolling in the last round until it's ahead, and takes more risks when it's far behind someone close to winning.
 - **Pass and play** for up to six people on one device, in any mix with computer players.
-- **Online play, free:** one phone hosts and shares a five-letter code or a link, and friends join from their own phones, anywhere. Add computer players to fill seats. No accounts and nothing to pay (see [Online play](#online-play)).
+- **Online play, free:** one phone hosts and shares a five-letter code or a link, and friends join from their own phones, anywhere, on Wi-Fi or mobile data. Add computer players to fill seats. No accounts and nothing to pay (see [Online play](#online-play)).
 - **Made for every screen.** On a phone the dice table sits above the scores. On a tablet or computer the scores move beside the table. Phones held sideways get a side-by-side layout too. Sizes follow your text size, so large text still fits.
 - **Easy to learn.** Scoring dice glow, the buttons say how many dice you'll roll and how much you'd bank, one button picks every scoring die, and the help sheet shows the scoring table for the rules you're playing.
 - **Animated and tactile.** The dice tumble, a Bust stamp lands when nothing scores, and hot dice get a fanfare. Sound effects and vibration, with reduced motion when your device asks for it.
-- **Saves as you play,** so closing the tab doesn't lose your game.
+- **Saves as you play,** so closing the tab doesn't lose a game on one device.
 - **Light and dark themes,** keyboard play, and screen reader labels.
 - **Installable:** add it to your home screen and it opens full screen like an app.
 
@@ -63,23 +63,38 @@ The rules and their variations follow [Wikipedia's page on the game](https://en.
 
 ## Online play
 
+Getting started:
+
 1. One person taps **Host a game**. Their phone shows a five-letter room code, with buttons to share or copy a link.
 2. Everyone else opens the game on their own phone, taps **Join with a code** and types the code (or just opens the link), then their name.
 3. The host can add computer players and change the rules, then taps **Start game**.
+4. **The host keeps the game open on screen until the end.** The host's phone runs the game for everyone, so if it closes the page, the game ends. Everyone else can switch apps or lock their phone between turns.
 
-How it works, and what it relies on:
+During the game:
 
-- **Phones talk to each other directly** over WebRTC, the same technology video calls use. The game itself never passes through a server.
-- **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other. When phones can't reach each other directly, which is common on mobile data, the moves go through [Open Relay](https://www.metered.ca/tools/openrelay/), a free relay service from Metered that needs no account (`src/online/ice.ts`). The relay passes along messages that stay encrypted between the phones, so it can't read them. Nobody needs an account, and it costs nothing. The free relay has a shared monthly allowance and no promise of uptime; a game uses very little.
-- **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. The game keeps the host's screen on where the browser allows it, but if the host closes the page, the game ends for everyone.
-- **Dropped connections:** if a phone loses its connection, it gets back into the game by itself, and the computer plays that person's turns until it does. A phone also checks every so often that the host still answers, and right away when its screen comes back on. **Reconnect** only shows if it can't get back in for about a minute.
+- **Your turn:** your phone plays a short sound and buzzes when your turn starts (if sound and vibration are on in Settings).
+- **If a phone drops:** it gets back into the game by itself, with the same seat and score. Coming back from another app, a phone opens a fresh connection at once and keeps whichever answers first, so it's usually back within a moment. A phone in the background keeps trying quietly, and checks again as soon as its screen comes back on.
+- **While someone is away:** the game waits 20 seconds for them ("Waiting for Ann to come back"). If they're still gone, the computer plays their turns until they're back.
+- **Reconnect:** this button only shows if a phone can't get back in for about a minute with its screen on.
+- **Two tabs:** if the same player opens the game in a second tab, the older tab steps aside and says so, instead of the two knocking each other out.
+- **Updates:** when a newer version of the game goes live, the start and join screens offer a **Reload** button. It never shows during a game, so nobody gets interrupted.
+
+How it works:
+
+- **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other and is used only to connect.
+- **Direct first:** after that, the phones talk directly over WebRTC, the same technology video calls use, whenever their networks allow it.
+- **Relay when needed:** when the phones can't reach each other directly, which is common on mobile data, the moves go through [Open Relay](https://www.metered.ca/tools/openrelay/), a free relay service from Metered that needs no account (`src/online/ice.ts`). The moves stay encrypted between the phones, so the relay can't read them.
+- **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. It keeps the host's screen on where the browser allows it.
+- **Staying connected:** each joined phone checks every 20 seconds, and right away when its screen comes back on, that the host still answers, so a connection that died without a word is noticed and replaced. The host's phone gets its line to the free server back by itself if it drops.
+- **Joining:** a phone tries for up to 30 seconds. If the free server hiccups, it tries again by itself twice before showing an error, and if the phones can't find a way to each other, it says so and suggests what to try.
 
 Limits to know about:
 
-- Some networks block direct connections between devices, like some work, school or hotel Wi-Fi and many mobile carriers. The game then falls back to the free relay. If joining still fails, putting both phones on the same Wi-Fi usually fixes it.
-- The free PeerJS server comes with no promise that it's always up. If hosting fails with "Can't reach the free connection service", try again a little later.
+- If the host's phone closes the page or the browser, the game ends for everyone.
 - Online games aren't saved, since the other phones can't be brought back with them. Games on one device still are.
-- Up to six players in total, as in a game on one device.
+- The free PeerJS server and the free relay come with no promise that they're always up, and the relay has a shared monthly allowance (a game uses very little). If hosting fails with "Can't reach the free connection service", try again a little later.
+- Some networks block connections between devices entirely, like some work, school or hotel Wi-Fi. If joining still fails, putting everyone on the same Wi-Fi usually fixes it.
+- Up to six players in total, as in a game on one device. Nobody can join a game that has already started.
 
 ## Controls
 
@@ -102,10 +117,10 @@ Every pull request runs the lint, type check, tests and build. Every push to `ma
 ### How the code is laid out
 
 - `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
-- `src/hooks/useGame.ts`: runs a game in the browser: rolling, computer turns, sounds and saving. In an online game it runs on the host's phone.
-- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), and `useHost.ts` and `useGuest.ts` connect them to the screens.
+- `src/hooks`: `useGame.ts` runs a game in the browser (rolling, computer turns, sounds and saving; in an online game it runs on the host's phone), `useWakeLock.ts` keeps the screen on during online games, and `useNewVersion.ts` notices when a newer version is live.
+- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), `useHost.ts` the host's room, and `useGuest.ts` a joined phone, including getting back in after a drop.
 - `src/components`: the dice table, scores, setup screen and dialogs.
-- `tests`: the scoring, rules, computer player and online room tests, run with Node's built-in test runner.
+- `tests`: the scoring, rules, computer player, online room, relay login and version check tests, run with Node's built-in test runner.
 
 Built with React, TypeScript, Vite, Tailwind CSS and PeerJS.
 
