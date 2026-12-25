@@ -17,7 +17,7 @@ import { cleanName, isCode, MAX_SEATS } from './protocol.ts';
 const KEY = 'ten-thousand:hosted-room';
 /** How long after the host's page last saved the room it can still be picked back up. */
 export const HOSTED_FOR_MS = 30 * 60 * 1000;
-/** While a room is open, its page touches the save this often, so another tab can tell it's still open. */
+/** While a room is open, its page touches the save this often, so it doesn't run out while nothing changes. */
 export const TOUCH_EVERY_MS = 4000;
 
 export interface HostedRoom {
@@ -82,8 +82,3 @@ export function clearHostedRoom(): void {
   remove(KEY);
 }
 
-/** True when another tab or window is holding this room open right now. */
-export function openElsewhere(code: string, now: number = Date.now()): boolean {
-  const r = loadRaw<HostedRoom>(KEY);
-  return !!r && r.code === code && r.tab !== TAB && now - r.savedAt < TOUCH_EVERY_MS * 2.5;
-}

@@ -56,7 +56,7 @@ const TAKE_BACK_FOR_MS = 90000;
 export async function hostRoom(
   session: HostSession,
   onError: (text: string | null) => void,
-  sameCode?: { code: string; stillTrying: () => string | null },
+  sameCode?: { code: string; stillTrying: () => Promise<string | null> },
 ): Promise<HostNetwork> {
   const [PeerCtor, servers] = await Promise.all([loadPeer(), iceServers()]);
   const started = Date.now();
@@ -70,7 +70,7 @@ export async function hostRoom(
     if (result === 'taken') {
       peer.destroy();
       if (sameCode) {
-        const stop = sameCode.stillTrying();
+        const stop = await sameCode.stillTrying();
         if (stop) throw new Error(stop);
         await new Promise((r) => setTimeout(r, 3000));
       }

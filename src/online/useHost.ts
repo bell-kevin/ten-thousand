@@ -4,7 +4,7 @@ import type { BotLevel, Rules } from '../engine/types.ts';
 import { HostSession } from './host.ts';
 import type { HostNetwork } from './peer.ts';
 import type { HostedRoom } from './hostedRoom.ts';
-import { openElsewhere } from './hostedRoom.ts';
+import { hostedElsewhere } from './roomTabs.ts';
 import { hostRoom } from './peer.ts';
 import type { GuestMessage, LobbySeat, Snapshot } from './protocol.ts';
 
@@ -51,10 +51,10 @@ export function useHost() {
           saved
             ? {
                 code: saved.code,
-                stillTrying: () =>
+                stillTrying: async () =>
                   session.current !== s
                     ? 'Stopped.'
-                    : openElsewhere(saved.code)
+                    : (await hostedElsewhere(saved.code))
                       ? `Room ${saved.code} is still open in another tab or window. Go back to that one, or start a new room here.`
                       : null,
               }
