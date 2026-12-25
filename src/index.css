@@ -1374,3 +1374,28 @@ select {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   font-weight: 600;
 }
+
+/* ---------- Connection check ---------- */
+.check-open {
+  margin-top: 0.6rem;
+  width: 100%;
+}
+.check-list {
+  list-style: none;
+  margin: 0 0 0.8rem;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.check-line {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem;
+  align-items: start;
+}
+.check-yes {
+  color: var(--accent);
+}
+.check-no {
+  color: var(--pip-one);
+}

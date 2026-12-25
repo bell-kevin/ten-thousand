@@ -9,6 +9,7 @@
 import type { DataConnection, Peer } from 'peerjs';
 import type { HostSession, Link } from './host.ts';
 import type { GuestMessage } from './protocol.ts';
+import { connectionPath } from './check.ts';
 import { iceServers } from './ice.ts';
 import { newCode, PEER_PREFIX } from './protocol.ts';
 
@@ -161,6 +162,8 @@ export interface GuestHandlers {
 export interface GuestNetwork {
   send(message: GuestMessage): void;
   stop(): void;
+  /** Whether the link to the host goes directly or through the relay (null when not known yet). */
+  path(): Promise<'direct' | 'relay' | null>;
 }
 
 /** Connects to a host's room. */
@@ -207,6 +210,7 @@ export async function joinRoom(code: string, handlers: GuestHandlers, waitMs = 3
     send: (m) => {
       if (conn?.open) void conn.send(m);
     },
+    path: () => connectionPath(conn?.open ? conn.peerConnection : null),
     stop: () => {
       ended = true;
       window.clearTimeout(timer);

@@ -68,10 +68,12 @@ Getting started:
 1. One person taps **Host a game**. Their phone shows a five-letter room code, with buttons to share or copy a link.
 2. Everyone else opens the game on their own phone, taps **Join with a code** and types the code (or just opens the link), then their name.
 3. The host can add computer players and change the rules, then taps **Start game**.
-4. **The host keeps the game open on screen until the end.** The host's phone runs the game for everyone, so while it's away from the page, nobody can play. Everyone else can switch apps or lock their phone between turns.
+4. **Not sure a phone's network will work?** Tap **Check this phone's connection** under Play online. In about 10 seconds it says whether the phone can reach the free connection service, whether the free relay answers, and whether its network allows direct connections. Run it on each phone, on the network it will play on (Wi-Fi off to test mobile data).
+5. **The host keeps the game open on screen until the end.** The host's phone runs the game for everyone, so while it's away from the page, nobody can play. Everyone else can switch apps or lock their phone between turns.
 
 During the game:
 
+- **How you're connected:** a joined phone's top line says whether it's connected directly or through the relay.
 - **Your turn:** your phone plays a short sound and buzzes when your turn starts (if sound and vibration are on in Settings).
 - **If a phone drops:** it gets back into the game by itself, with the same seat and score. Coming back from another app, a phone opens a fresh connection at once and keeps whichever answers first, so it's usually back within a moment. A phone in the background keeps trying quietly, and checks again as soon as its screen comes back on.
 - **While someone is away:** the game waits 20 seconds for them ("Waiting for Ann to come back"). If they're still gone, the computer plays their turns until they're back.
@@ -118,7 +120,7 @@ Every pull request runs the lint, type check, tests and build. Every push to `ma
 
 - `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
 - `src/hooks`: `useGame.ts` runs a game in the browser (rolling, computer turns, sounds and saving; in an online game it runs on the host's phone), `useWakeLock.ts` keeps the screen on during online games, and `useNewVersion.ts` notices when a newer version is live.
-- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), `useHost.ts` the host's room, `hostedRoom.ts` and `roomTabs.ts` keeping it for Resume, and `useGuest.ts` a joined phone, including getting back in after a drop.
+- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), `check.ts` the connection check, `useHost.ts` the host's room, `hostedRoom.ts` and `roomTabs.ts` keeping it for Resume, and `useGuest.ts` a joined phone, including getting back in after a drop.
 - `src/components`: the dice table, scores, setup screen and dialogs.
 - `tests`: the scoring, rules, computer player, online room, relay login and version check tests, run with Node's built-in test runner.
 

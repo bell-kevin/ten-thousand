@@ -337,7 +337,7 @@ export default function App() {
               ? `Online game, room ${host.room.code ?? ''}. ${connectedText(game.players.filter((p) => p.remote).length, host.room.connected.length)}`
               : guest.rejoining
                 ? 'The connection dropped. Getting back in…'
-                : `Online game hosted by ${hostName}.`}
+                : `Online game hosted by ${hostName}.${guest.path === 'relay' ? ' Connected through the relay.' : guest.path === 'direct' ? ' Connected directly.' : ''}`}
           </p>
         )}
         {mode === 'join' && guest.phase === 'ended' && <GuestEnded guest={guest} onBack={toLocal} />}
