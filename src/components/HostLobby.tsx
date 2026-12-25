@@ -40,7 +40,8 @@ export function HostLobby({ host, hostName, onHostName, onStart, onCancel }: Pro
         <h2>Your online game</h2>
         {room.status === 'opening' && (
           <p className="room-status">
-            <Loader2 size={18} className="spin" aria-hidden="true" /> Opening a room…
+            <Loader2 size={18} className="spin" aria-hidden="true" />{' '}
+            {room.code ? `Getting room ${room.code} back. This can take up to a minute.` : 'Opening a room…'}
           </p>
         )}
         {room.status === 'error' && (

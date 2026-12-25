@@ -47,6 +47,9 @@ export type GuestPhase = 'idle' | 'connecting' | 'lobby' | 'playing' | 'ended';
 
 /** How long a phone keeps trying to get back in by itself (while its screen is on) before showing Reconnect. */
 const REJOIN_FOR_MS = 60000;
+/** After that it keeps trying quietly, this often, for this long: the host may be reopening a closed browser. */
+const SLOW_RETRY_MS = 8000;
+const KEEP_TRYING_MS = 15 * 60 * 1000;
 /** How often a joined phone checks that the host still answers, and how long it waits for the answer. */
 const CHECK_EVERY_MS = 20000;
 const CHECK_WAIT_MS = 6000;
@@ -74,6 +77,8 @@ export function useGuest(settings: Settings) {
   const retryTries = useRef(0);
   const retryTimer = useRef<number | undefined>(undefined);
   const retryWhy = useRef<string | undefined>(undefined);
+  /** When this run of drops began (0 when connected), for the slow tries after Reconnect shows. */
+  const droppedSince = useRef(0);
   /** When a "still there?" check was sent and not yet answered. */
   const checkSent = useRef(0);
   /** When the host last answered. */
@@ -111,6 +116,7 @@ export function useGuest(settings: Settings) {
     retrySince.current = 0;
     retryTries.current = 0;
     retryWhy.current = undefined;
+    droppedSince.current = 0;
     setRejoining(false);
   }, []);
 
@@ -137,19 +143,26 @@ export function useGuest(settings: Settings) {
     if (!retrySince.current || document.visibilityState !== 'visible') retrySince.current = Date.now();
     if (why) retryWhy.current = why;
     window.clearTimeout(retryTimer.current);
+    if (!droppedSince.current) droppedSince.current = Date.now();
     if (Date.now() - retrySince.current > REJOIN_FOR_MS) {
       const last = retryWhy.current;
       const tries = retryTries.current;
-      retrySince.current = 0;
-      retryTries.current = 0;
-      retryWhy.current = undefined;
       setRejoining(false);
       setReason(
         last && tries <= 1
           ? last
-          : 'Couldn’t get back into the game. The host’s phone may have locked or left the game. Ask the host to open the game again, then tap Reconnect.',
+          : 'Can’t reach the host’s phone right now. If the game closed there, the host can open it again and tap Resume online game; this phone keeps trying by itself.',
       );
       setPhase('ended');
+      // Keep trying quietly for a while: the host may be reopening a closed browser.
+      if (Date.now() - droppedSince.current < KEEP_TRYING_MS) {
+        retryTimer.current = window.setTimeout(() => again.current(), SLOW_RETRY_MS);
+      } else {
+        retrySince.current = 0;
+        retryTries.current = 0;
+        retryWhy.current = undefined;
+        droppedSince.current = 0;
+      }
       return;
     }
     setRejoining(true);
@@ -211,7 +224,8 @@ export function useGuest(settings: Settings) {
                 save(ACTIVE_KEY, { tab: TAB_ID, code, at: welcomedAt.current } satisfies ActiveTab);
               }
               stopRetrying();
-              setPhase((p) => (p === 'playing' ? p : 'lobby'));
+              // Coming back from the "can't reach" screen, wait for the room or the game to say which to show.
+              setPhase((p) => (p === 'playing' || p === 'ended' ? p : 'lobby'));
             } else if (m.t === 'lobby') {
               setLobby({ seats: m.seats, rules: m.rules });
               setSnap(null);
@@ -258,7 +272,10 @@ export function useGuest(settings: Settings) {
             setReason(why ?? 'Lost the connection to the host’s phone.');
             setPhase('ended');
           },
-        });
+        },
+        // Getting back in by itself: give up on one try sooner, since another follows.
+        automatic ? 15000 : 30000,
+      );
         mine.n = n;
         if (asSpare) {
           if (spareGen.current !== gen) n.stop();
@@ -380,6 +397,22 @@ export function useGuest(settings: Settings) {
       window.removeEventListener('online', onOnline);
     };
   }, [inGame, join, token, stop, dropped, connect]);
+
+  // Still trying quietly behind the "can't reach" screen: try at once when the screen comes back on.
+  useEffect(() => {
+    if (phase !== 'ended') return;
+    const now = () => {
+      if (document.visibilityState !== 'visible' || !droppedSince.current) return;
+      window.clearTimeout(retryTimer.current);
+      again.current();
+    };
+    document.addEventListener('visibilitychange', now);
+    window.addEventListener('online', now);
+    return () => {
+      document.removeEventListener('visibilitychange', now);
+      window.removeEventListener('online', now);
+    };
+  }, [phase]);
 
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 

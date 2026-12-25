@@ -68,14 +68,15 @@ Getting started:
 1. One person taps **Host a game**. Their phone shows a five-letter room code, with buttons to share or copy a link.
 2. Everyone else opens the game on their own phone, taps **Join with a code** and types the code (or just opens the link), then their name.
 3. The host can add computer players and change the rules, then taps **Start game**.
-4. **The host keeps the game open on screen until the end.** The host's phone runs the game for everyone, so if it closes the page, the game ends. Everyone else can switch apps or lock their phone between turns.
+4. **The host keeps the game open on screen until the end.** The host's phone runs the game for everyone, so while it's away from the page, nobody can play. Everyone else can switch apps or lock their phone between turns.
 
 During the game:
 
 - **Your turn:** your phone plays a short sound and buzzes when your turn starts (if sound and vibration are on in Settings).
 - **If a phone drops:** it gets back into the game by itself, with the same seat and score. Coming back from another app, a phone opens a fresh connection at once and keeps whichever answers first, so it's usually back within a moment. A phone in the background keeps trying quietly, and checks again as soon as its screen comes back on.
 - **While someone is away:** the game waits 20 seconds for them ("Waiting for Ann to come back"). If they're still gone, the computer plays their turns until they're back.
-- **Reconnect:** this button only shows if a phone can't get back in for about a minute with its screen on.
+- **Reconnect:** this button only shows if a phone can't get back in for about a minute with its screen on. Even then, the phone keeps trying by itself every few seconds for 15 minutes.
+- **If the host's page closes:** when the host opens the game again on the same phone, the start screen offers **Resume online game (room ABCDE)**. It brings back the same room code, seats, scores and turn, and the other phones get back in by themselves. Getting the room code back can take up to a minute while the free server lets go of the old one. Resume is offered for 30 minutes, but not after the host closes the room on purpose, and **Host a game** asks first before starting a new room in its place.
 - **Two tabs:** if the same player opens the game in a second tab, the older tab steps aside and says so, instead of the two knocking each other out.
 - **Updates:** when a newer version of the game goes live, the start and join screens offer a **Reload** button. It never shows during a game, so nobody gets interrupted.
 
@@ -86,12 +87,11 @@ How it works:
 - **Relay when needed:** when the phones can't reach each other directly, which is common on mobile data, the moves go through [Open Relay](https://www.metered.ca/tools/openrelay/), a free relay service from Metered that needs no account (`src/online/ice.ts`). The moves stay encrypted between the phones, so the relay can't read them.
 - **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. It keeps the host's screen on where the browser allows it.
 - **Staying connected:** each joined phone checks every 20 seconds, and right away when its screen comes back on, that the host still answers, so a connection that died without a word is noticed and replaced. The host's phone gets its line to the free server back by itself if it drops.
-- **Joining:** a phone tries for up to 30 seconds. If the free server hiccups, it tries again by itself twice before showing an error, and if the phones can't find a way to each other, it says so and suggests what to try.
+- **Joining:** a phone tries for up to 30 seconds (15 seconds for each automatic try to get back in). If the free server hiccups, it tries again by itself twice before showing an error, and if the phones can't find a way to each other, it says so and suggests what to try.
 
 Limits to know about:
 
-- If the host's phone closes the page or the browser, the game ends for everyone.
-- Online games aren't saved, since the other phones can't be brought back with them. Games on one device still are.
+- An online game is kept only on the host's phone, for 30 minutes after its page closes. If the host clears the browser's data, uses a private tab, or opens the game on another phone, it can't be resumed.
 - The free PeerJS server and the free relay come with no promise that they're always up, and the relay has a shared monthly allowance (a game uses very little). If hosting fails with "Can't reach the free connection service", try again a little later.
 - Some networks block connections between devices entirely, like some work, school or hotel Wi-Fi. If joining still fails, putting everyone on the same Wi-Fi usually fixes it.
 - Up to six players in total, as in a game on one device. Nobody can join a game that has already started.
@@ -118,7 +118,7 @@ Every pull request runs the lint, type check, tests and build. Every push to `ma
 
 - `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
 - `src/hooks`: `useGame.ts` runs a game in the browser (rolling, computer turns, sounds and saving; in an online game it runs on the host's phone), `useWakeLock.ts` keeps the screen on during online games, and `useNewVersion.ts` notices when a newer version is live.
-- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), `useHost.ts` the host's room, and `useGuest.ts` a joined phone, including getting back in after a drop.
+- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), `useHost.ts` the host's room, `hostedRoom.ts` and `roomTabs.ts` keeping it for Resume, and `useGuest.ts` a joined phone, including getting back in after a drop.
 - `src/components`: the dice table, scores, setup screen and dialogs.
 - `tests`: the scoring, rules, computer player, online room, relay login and version check tests, run with Node's built-in test runner.
 

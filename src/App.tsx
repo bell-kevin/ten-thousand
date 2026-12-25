@@ -21,6 +21,9 @@ import { load, save } from './lib/storage.ts';
 import { validRules } from './lib/validateSave.ts';
 import { cleanName, normalizeCode } from './online/protocol.ts';
 import { useGuest } from './online/useGuest.ts';
+import type { HostedRoom } from './online/hostedRoom.ts';
+import { clearHostedRoom, loadHostedRoom, saveHostedRoom, touchHostedRoom, TOUCH_EVERY_MS } from './online/hostedRoom.ts';
+import { holdRoom, hostedElsewhere } from './online/roomTabs.ts';
 import { useHost } from './online/useHost.ts';
 
 const THEME = { light: '#f3efe6', dark: '#11151a' };
@@ -45,6 +48,9 @@ export default function App() {
   const guest = useGuest(settings);
   const g = useGame(settings, mode === 'host' ? host.room.connected : null);
   const [saved, setSaved] = useState(loadSavedGame);
+  /** A room this phone was hosting when its page closed, if it can still be picked back up. */
+  const [hosted, setHosted] = useState<HostedRoom | null>(null);
+  const [confirmNewRoom, setConfirmNewRoom] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -93,6 +99,40 @@ export default function App() {
       </button>
     </div>
   ) : null;
+  // Keep the hosted room on this phone, so a closed browser or a reload doesn't end it for everyone.
+  const hostOpen = mode === 'host' && host.room.status === 'open' && !!host.room.code && !!host.room.rules;
+  useEffect(() => {
+    if (!hostOpen || !host.room.code || !host.room.rules) return;
+    const playing = g.game && g.setup && g.game.phase !== 'over' ? g.game : null;
+    saveHostedRoom({ code: host.room.code, rules: host.room.rules, seats: host.room.seats, game: playing, setup: playing ? g.setup : null });
+  }, [hostOpen, host.room.code, host.room.rules, host.room.seats, g.game, g.setup]);
+  useEffect(() => {
+    if (!hostOpen) return;
+    const id = window.setInterval(touchHostedRoom, TOUCH_EVERY_MS);
+    return () => window.clearInterval(id);
+  }, [hostOpen]);
+  // Answer other tabs that ask whether this one is hosting the room.
+  useEffect(() => {
+    holdRoom(hostOpen ? host.room.code : null);
+  }, [hostOpen, host.room.code]);
+  // On the start screen, offer a room this phone was hosting when its page closed, unless another
+  // tab of this browser still holds it. Look again now and then, in case that tab closes.
+  const onStartScreen = mode === 'local' && !g.game;
+  useEffect(() => {
+    if (!onStartScreen) return;
+    let live = true;
+    const look = async () => {
+      const room = loadHostedRoom();
+      const elsewhere = room ? await hostedElsewhere(room.code) : false;
+      if (live) setHosted(room && !elsewhere ? room : null);
+    };
+    void look();
+    const id = window.setInterval(() => void look(), 3000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [onStartScreen]);
   useWakeLock(mode === 'host' ? host.room.status === 'open' : mode === 'join' && (guest.phase === 'lobby' || guest.phase === 'playing'));
 
   // On a joined phone the game comes from the host; otherwise it runs here.
@@ -146,7 +186,12 @@ export default function App() {
 
   const toLocal = () => {
     g.quit();
-    if (mode === 'host') host.close();
+    if (mode === 'host') {
+      // Ended on purpose: don't offer this room back later.
+      host.close();
+      clearHostedRoom();
+      setHosted(null);
+    }
     if (mode === 'join') guest.leave();
     clearAddress();
     setMode('local');
@@ -178,8 +223,27 @@ export default function App() {
     g.start(g.setup);
   };
   const startHosting = () => {
+    // A room that can still be picked back up: ask before throwing it away.
+    if (hosted && !confirmNewRoom) {
+      setConfirmNewRoom(true);
+      return;
+    }
+    setConfirmNewRoom(false);
+    clearHostedRoom();
+    setHosted(null);
     setMode('host');
     void host.open(cleanName(onlineName) || 'Host', lastRules());
+  };
+  /** Picks the saved room back up: same code, seats, scores and turn. The joined phones find it by themselves. */
+  const resumeHosting = async () => {
+    const room = loadHostedRoom();
+    setHosted(null);
+    setConfirmNewRoom(false);
+    if (!room || (await hostedElsewhere(room.code))) return;
+    setMode('host');
+    setOverDismissed(false);
+    const ok = await host.open(room.seats[0].name, room.rules, room);
+    if (ok && room.game && room.setup) g.resume({ game: room.game, setup: room.setup, version: 1 });
   };
   const startOnlineGame = () => {
     if (!host.room.rules) return;
@@ -201,6 +265,23 @@ export default function App() {
     <>
       <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} rules={game?.rules ?? DEFAULT_RULES} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} settings={settings} onChange={changeSettings} />
+      <Dialog
+        title="Start a new room?"
+        open={confirmNewRoom}
+        onClose={() => setConfirmNewRoom(false)}
+        footer={
+          <>
+            <button className="btn btn-ghost" onClick={startHosting}>
+              Start a new room
+            </button>
+            <button className="btn btn-primary" onClick={() => void resumeHosting()}>
+              Resume room {hosted?.code}
+            </button>
+          </>
+        }
+      >
+        <p>Your game in room {hosted?.code} can still be picked back up, and the other phones are waiting to get back in. Starting a new room ends that game.</p>
+      </Dialog>
     </>
   );
 
@@ -220,6 +301,8 @@ export default function App() {
           onResume={saved ? () => g.resume(saved) : undefined}
           resumeLabel={saved ? `Resume game (${saved.game.players[saved.game.current].name} to play)` : undefined}
           onHost={startHosting}
+          onResumeOnline={hosted ? () => void resumeHosting() : undefined}
+          resumeOnlineLabel={hosted ? `Resume online game (room ${hosted.code})` : undefined}
           onJoin={() => setMode('join')}
         />
       );

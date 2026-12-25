@@ -44,11 +44,24 @@ export interface HostNetwork {
   stop(): void;
 }
 
-/** Opens a room for joined phones. Tries a new code if the first is taken. */
-export async function hostRoom(session: HostSession, onError: (text: string | null) => void): Promise<HostNetwork> {
+/** How long to keep trying to take back a room's code after the host's page was closed. */
+const TAKE_BACK_FOR_MS = 90000;
+
+/**
+ * Opens a room for joined phones. Tries a new code if the first is taken.
+ * With `sameCode`, takes back that room's code instead: the introduction server can hold on to it
+ * for up to a minute after the old page was closed, so it keeps trying for a while. `stillTrying`
+ * says whether to go on (false when the room turns out to be open in another tab).
+ */
+export async function hostRoom(
+  session: HostSession,
+  onError: (text: string | null) => void,
+  sameCode?: { code: string; stillTrying: () => Promise<string | null> },
+): Promise<HostNetwork> {
   const [PeerCtor, servers] = await Promise.all([loadPeer(), iceServers()]);
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const code = newCode();
+  const started = Date.now();
+  for (let attempt = 0; sameCode ? Date.now() - started < TAKE_BACK_FOR_MS : attempt < 4; attempt++) {
+    const code = sameCode?.code ?? newCode();
     const peer: Peer = new PeerCtor(PEER_PREFIX + code, { debug: 0, config: { iceServers: servers } });
     const result = await new Promise<'ok' | 'taken' | string>((resolve) => {
       peer.once('open', () => resolve('ok'));
@@ -56,6 +69,11 @@ export async function hostRoom(session: HostSession, onError: (text: string | nu
     });
     if (result === 'taken') {
       peer.destroy();
+      if (sameCode) {
+        const stop = await sameCode.stillTrying();
+        if (stop) throw new Error(stop);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
       continue;
     }
     if (result !== 'ok') {
@@ -126,7 +144,11 @@ export async function hostRoom(session: HostSession, onError: (text: string | nu
       },
     };
   }
-  throw new Error('Couldn’t get a free room code. Try again.');
+  throw new Error(
+    sameCode
+      ? `Couldn’t get room ${sameCode.code} back. It may still be open on another phone or tab. You can start a new room instead.`
+      : 'Couldn’t get a free room code. Try again.',
+  );
 }
 
 export interface GuestHandlers {
@@ -142,7 +164,7 @@ export interface GuestNetwork {
 }
 
 /** Connects to a host's room. */
-export async function joinRoom(code: string, handlers: GuestHandlers): Promise<GuestNetwork> {
+export async function joinRoom(code: string, handlers: GuestHandlers, waitMs = 30000): Promise<GuestNetwork> {
   const [PeerCtor, servers] = await Promise.all([loadPeer(), iceServers()]);
   const peer: Peer = new PeerCtor({ debug: 0, config: { iceServers: servers } });
   let conn: DataConnection | null = null;
@@ -156,7 +178,7 @@ export async function joinRoom(code: string, handlers: GuestHandlers): Promise<G
     setTimeout(() => peer.destroy(), 300);
   };
   // Going through the relay can take a while to set up, but don't leave anyone waiting forever.
-  const timer = window.setTimeout(() => end(CANT_CONNECT), 30000);
+  const timer = window.setTimeout(() => end(CANT_CONNECT), waitMs);
   peer.on('open', () => {
     conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
     conn.on('open', () => {
