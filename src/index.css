@@ -1356,3 +1356,21 @@ select {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---------- A newer version is live ---------- */
+.update-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0 auto 0.75rem;
+  width: 100%;
+  max-width: 40rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  font-weight: 600;
+}
