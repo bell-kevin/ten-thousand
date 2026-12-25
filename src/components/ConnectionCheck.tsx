@@ -4,7 +4,7 @@ import type { CheckResult } from '../online/check.ts';
 import { checkConnection } from '../online/check.ts';
 import { Dialog } from './Dialog.tsx';
 
-const LINES: { key: keyof CheckResult; label: string; yes: string; no: string }[] = [
+const LINES: { key: Exclude<keyof CheckResult, 'browser'>; label: string; yes: string; no: string }[] = [
   {
     key: 'server',
     label: 'Free connection service',
@@ -26,6 +26,7 @@ const LINES: { key: keyof CheckResult; label: string; yes: string; no: string }[
 ];
 
 function summary(r: CheckResult): string {
+  if (r.browser === 'no') return 'This browser can’t make the connections online play needs. Try an up-to-date Chrome, Safari, Firefox or Edge.';
   if (r.server === 'no') return 'This phone can’t reach the free connection service right now. Try again in a little while, or on another network.';
   if (r.relay === 'yes') return 'This phone is ready for online play, including on mobile data.';
   if (r.direct === 'yes') return 'This phone is ready for online play when the other phones can reach it directly, as on the same Wi-Fi.';

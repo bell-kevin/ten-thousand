@@ -12,6 +12,8 @@ import { iceServers } from './ice.ts';
 export type Answer = 'yes' | 'no';
 
 export interface CheckResult {
+  /** Whether this browser can make WebRTC connections at all. */
+  browser: Answer;
   /** The free server that introduces the phones. */
   server: Answer;
   /** The free relay used when phones can't reach each other directly. */
@@ -89,7 +91,7 @@ export async function checkConnection(): Promise<CheckResult> {
     finds('srflx', stunServers, 6000),
   ]);
   const yn = (b: boolean): Answer => (b ? 'yes' : 'no');
-  return { server: yn(server), relay: yn(relay), direct: yn(direct) };
+  return { browser: yn(typeof RTCPeerConnection !== 'undefined'), server: yn(server), relay: yn(relay), direct: yn(direct) };
 }
 
 /** Minimal shape of the WebRTC stats this needs. */
