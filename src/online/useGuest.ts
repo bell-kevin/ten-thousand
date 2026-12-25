@@ -348,6 +348,16 @@ export function useGuest(settings: Settings) {
     else if (e.type === 'roll' && e.hot) sounds.hot();
   }, [snap, settings.vibrate, token]);
 
+  // A soft cue and a buzz when this player's turn begins.
+  const myTurnStarts = !!game && game.phase === 'ready' && game.rolls === 0 && current?.remote === token ? game.turn : -1;
+  const cued = useRef(-1);
+  useEffect(() => {
+    if (myTurnStarts < 0 || cued.current === myTurnStarts) return;
+    cued.current = myTurnStarts;
+    sounds.turn();
+    if (settings.vibrate) buzz(40);
+  }, [myTurnStarts, settings.vibrate]);
+
   const act = (a: 'roll' | 'keep' | 'bank' | 'next') => {
     sounds.unlock();
     net.current?.send({ t: 'act', act: a, indices: a === 'keep' || a === 'bank' ? selection : undefined });
