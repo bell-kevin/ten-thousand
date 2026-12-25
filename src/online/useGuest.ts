@@ -52,6 +52,8 @@ const CHECK_EVERY_MS = 20000;
 const CHECK_WAIT_MS = 6000;
 /** Coming back to the page after switching apps: wait only briefly for the host before rejoining. */
 const RETURN_WAIT_MS = 2500;
+/** Away from the page at least this long: open a spare link at once, in case the old one died meanwhile. */
+const SPARE_AFTER_HIDDEN_MS = 3000;
 
 export function useGuest(settings: Settings) {
   const [phase, setPhase] = useState<GuestPhase>('idle');
@@ -82,13 +84,27 @@ export function useGuest(settings: Settings) {
   const welcomedAt = useRef(0);
   const roomCode = useRef('');
   const again = useRef<() => void>(() => {});
+  /** A spare link opened when the page comes back, used only if it opens before the old link answers. */
+  const spare = useRef<GuestNetwork | null>(null);
+  /** Bumped to call off a spare link that's still on its way. */
+  const spareGen = useRef(0);
+  /** True from the moment a spare starts until it takes over, fails or is called off. */
+  const sparePending = useRef(false);
   /** Automatic tries of a first join that hit a hiccup with the introduction server. */
   const firstTries = useRef(0);
 
+  const dropSpare = useCallback(() => {
+    spareGen.current++;
+    sparePending.current = false;
+    spare.current?.stop();
+    spare.current = null;
+  }, []);
+
   const stop = useCallback(() => {
+    dropSpare();
     net.current?.stop();
     net.current = null;
-  }, []);
+  }, [dropSpare]);
 
   const stopRetrying = useCallback(() => {
     window.clearTimeout(retryTimer.current);
@@ -144,12 +160,17 @@ export function useGuest(settings: Settings) {
   }, [steppedAside]);
 
   const connect = useCallback(
-    async (code: string, name: string, automatic = false) => {
-      stop();
+    async (code: string, name: string, automatic = false, asSpare = false) => {
+      // A spare opens alongside the current link and takes over only if it opens first.
+      const gen = asSpare ? ++spareGen.current : 0;
+      if (asSpare) sparePending.current = true;
+      if (!asSpare) stop();
       setJoin({ code, name });
       roomCode.current = code;
-      told.current = false;
-      checkSent.current = 0;
+      if (!asSpare) {
+        told.current = false;
+        checkSent.current = 0;
+      }
       if (!automatic) {
         stopRetrying();
         firstTries.current = 0;
@@ -160,11 +181,28 @@ export function useGuest(settings: Settings) {
       const mine: { n: GuestNetwork | null } = { n: null };
       try {
         const n = await joinRoom(code, {
-          open: () => mine.n?.send({ t: 'hello', v: PROTOCOL, name, token }),
+          open: () => {
+            if (!mine.n) return;
+            if (asSpare) {
+              // The old link hasn't answered yet: switch to this one. Saying hello here makes the host
+              // move the seat to this link (and close the old one) without counting it as a leave.
+              if (spareGen.current !== gen) return;
+              spare.current = null;
+              sparePending.current = false;
+              const old = net.current;
+              net.current = mine.n;
+              old?.stop();
+              checkSent.current = Date.now();
+              checkWait.current = CHECK_WAIT_MS;
+            }
+            mine.n.send({ t: 'hello', v: PROTOCOL, name, token });
+          },
           message: (raw) => {
             const m = readHostMessage(raw);
             if (!m || net.current !== mine.n) return;
             if (m.t === 'welcome') {
+              // The link in use answered, so a spare still on its way isn't needed.
+              if (spare.current !== mine.n) dropSpare();
               inRoom.current = true;
               checkSent.current = 0;
               lastAnswer.current = Date.now();
@@ -191,9 +229,22 @@ export function useGuest(settings: Settings) {
             }
           },
           close: (why) => {
+            if (asSpare && net.current !== mine.n) {
+              // A spare that never took over. If the old link was already given up on, this was the way back in.
+              if (spare.current === mine.n) spare.current = null;
+              if (spareGen.current !== gen) return;
+              sparePending.current = false;
+              if (!net.current && inRoom.current && !told.current) dropped(why);
+              return;
+            }
             if (net.current !== mine.n && mine.n !== null) return;
             net.current = null;
             if (told.current) return;
+            if (inRoom.current && sparePending.current) {
+              // This link died, but a spare is already on its way in: let it finish rather than starting over.
+              setRejoining(true);
+              return;
+            }
             if (inRoom.current) {
               dropped(why);
               return;
@@ -209,8 +260,20 @@ export function useGuest(settings: Settings) {
           },
         });
         mine.n = n;
+        if (asSpare) {
+          if (spareGen.current !== gen) n.stop();
+          else spare.current = n;
+          return;
+        }
         net.current = n;
       } catch (e) {
+        if (asSpare) {
+          if (spareGen.current === gen) {
+            sparePending.current = false;
+            if (!net.current && inRoom.current) dropped(e instanceof Error ? e.message : String(e));
+          }
+          return;
+        }
         if (inRoom.current) dropped(e instanceof Error ? e.message : String(e));
         else {
           setReason(e instanceof Error ? e.message : String(e));
@@ -218,7 +281,7 @@ export function useGuest(settings: Settings) {
         }
       }
     },
-    [stop, stopRetrying, dropped, token],
+    [stop, stopRetrying, dropped, dropSpare, token],
   );
 
   useEffect(() => {
@@ -262,6 +325,14 @@ export function useGuest(settings: Settings) {
       if (checkSent.current) {
         if (Date.now() - checkSent.current > checkWait.current) {
           // The host didn't answer: the link is dead even if it still looks open.
+          net.current.stop();
+          net.current = null;
+          checkSent.current = 0;
+          if (sparePending.current) {
+            // A spare is already on its way in: let it finish rather than starting over.
+            setRejoining(true);
+            return;
+          }
           stop();
           dropped();
         }
@@ -274,26 +345,51 @@ export function useGuest(settings: Settings) {
         net.current.send({ t: 'hello', v: PROTOCOL, name: join.name, token });
       }
     };
-    const soon = () => {
+    const startSpare = () => {
+      if (retrySince.current || !net.current || sparePending.current) return;
+      void connect(join.code, join.name, true, true);
+    };
+    const soon = (fresh: boolean) => {
       check(true);
+      // Back after a while, or on a new network: the old link may be dead, so open a spare at once
+      // and use whichever answers first, instead of waiting to find out.
+      if (fresh) startSpare();
       window.setTimeout(() => check(), RETURN_WAIT_MS + 200);
       window.setTimeout(() => check(), CHECK_WAIT_MS + 200);
     };
+    let hiddenAt = document.visibilityState === 'visible' ? 0 : Date.now();
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        if (!hiddenAt) hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      hiddenAt = 0;
+      soon(away >= SPARE_AFTER_HIDDEN_MS);
+    };
+    const onPageShow = (e: PageTransitionEvent) => soon(e.persisted);
+    const onOnline = () => soon(true);
     const tick = window.setInterval(() => check(), 2000);
-    document.addEventListener('visibilitychange', soon);
-    window.addEventListener('pageshow', soon);
-    window.addEventListener('online', soon);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('online', onOnline);
     return () => {
       window.clearInterval(tick);
-      document.removeEventListener('visibilitychange', soon);
-      window.removeEventListener('pageshow', soon);
-      window.removeEventListener('online', soon);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('online', onOnline);
     };
-  }, [inGame, join, token, stop, dropped]);
+  }, [inGame, join, token, stop, dropped, connect]);
 
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 
-  useEffect(() => () => net.current?.stop(), []);
+  useEffect(
+    () => () => {
+      spare.current?.stop();
+      net.current?.stop();
+    },
+    [],
+  );
 
   /* ---------- The game as this phone sees it ---------- */
 
