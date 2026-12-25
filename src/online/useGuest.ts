@@ -11,7 +11,7 @@ import type { Settings } from '../lib/settings.ts';
 import { buzz, sounds } from '../lib/sound.ts';
 import { load, loadRaw, save } from '../lib/storage.ts';
 import type { GuestNetwork } from './peer.ts';
-import { joinRoom } from './peer.ts';
+import { joinRoom, SERVER_DOWN } from './peer.ts';
 import type { LobbySeat, Snapshot } from './protocol.ts';
 import { newToken, PROTOCOL, readHostMessage } from './protocol.ts';
 
@@ -82,6 +82,8 @@ export function useGuest(settings: Settings) {
   const welcomedAt = useRef(0);
   const roomCode = useRef('');
   const again = useRef<() => void>(() => {});
+  /** Automatic tries of a first join that hit a hiccup with the introduction server. */
+  const firstTries = useRef(0);
 
   const stop = useCallback(() => {
     net.current?.stop();
@@ -114,7 +116,9 @@ export function useGuest(settings: Settings) {
   const dropped = useCallback((why?: string) => {
     checkSent.current = 0;
     if (steppedAside()) return;
-    if (!retrySince.current) retrySince.current = Date.now();
+    // Only time with the screen on counts toward giving up: a phone in the background or locked
+    // keeps trying quietly, and starts a fresh minute when it comes back.
+    if (!retrySince.current || document.visibilityState !== 'visible') retrySince.current = Date.now();
     if (why) retryWhy.current = why;
     window.clearTimeout(retryTimer.current);
     if (Date.now() - retrySince.current > REJOIN_FOR_MS) {
@@ -148,6 +152,7 @@ export function useGuest(settings: Settings) {
       checkSent.current = 0;
       if (!automatic) {
         stopRetrying();
+        firstTries.current = 0;
         inRoom.current = false;
         setPhase('connecting');
         setReason(null);
@@ -191,6 +196,12 @@ export function useGuest(settings: Settings) {
             if (told.current) return;
             if (inRoom.current) {
               dropped(why);
+              return;
+            }
+            // A first join that only hit a hiccup with the introduction server tries again by itself a couple of times.
+            if (why === SERVER_DOWN && firstTries.current < 2) {
+              firstTries.current++;
+              retryTimer.current = window.setTimeout(() => again.current(), 1500 * firstTries.current);
               return;
             }
             setReason(why ?? 'Lost the connection to the host’s phone.');

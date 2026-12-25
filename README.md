@@ -70,13 +70,13 @@ The rules and their variations follow [Wikipedia's page on the game](https://en.
 How it works, and what it relies on:
 
 - **Phones talk to each other directly** over WebRTC, the same technology video calls use. The game itself never passes through a server.
-- **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other, and its free relay servers help when a direct path is hard to find. Nobody needs an account, and it costs nothing.
+- **[PeerJS](https://peerjs.com/)** handles the connection. Its free public server (`0.peerjs.com`) introduces the phones to each other. When phones can't reach each other directly, which is common on mobile data, the moves go through [Open Relay](https://www.metered.ca/tools/openrelay/), a free relay service from Metered that needs no account (`src/online/ice.ts`). The relay passes along messages that stay encrypted between the phones, so it can't read them. Nobody needs an account, and it costs nothing. The free relay has a shared monthly allowance and no promise of uptime; a game uses very little.
 - **The host's phone runs the game.** It checks every roll and keeps the scores, and the other phones show what it sends. The game keeps the host's screen on where the browser allows it, but if the host closes the page, the game ends for everyone.
 - **Dropped connections:** if a phone loses its connection, it gets back into the game by itself, and the computer plays that person's turns until it does. A phone also checks every so often that the host still answers, and right away when its screen comes back on. **Reconnect** only shows if it can't get back in for about a minute.
 
 Limits to know about:
 
-- Some networks block direct connections between devices, like some work, school or hotel Wi-Fi and a few mobile carriers. If joining times out, switching one phone between Wi-Fi and mobile data usually fixes it.
+- Some networks block direct connections between devices, like some work, school or hotel Wi-Fi and many mobile carriers. The game then falls back to the free relay. If joining still fails, putting both phones on the same Wi-Fi usually fixes it.
 - The free PeerJS server comes with no promise that it's always up. If hosting fails with "Can't reach the free connection service", try again a little later.
 - Online games aren't saved, since the other phones can't be brought back with them. Games on one device still are.
 - Up to six players in total, as in a game on one device.
@@ -103,7 +103,7 @@ Every pull request runs the lint, type check, tests and build. Every push to `ma
 
 - `src/engine`: the rules, with no browser code. `scoring.ts` scores any set of dice, `rules.ts` runs the turns, and `ai.ts` holds the computer players. Every function returns a new game state, so the game, the computer players and the tests all share one set of rules.
 - `src/hooks/useGame.ts`: runs a game in the browser: rolling, computer turns, sounds and saving. In an online game it runs on the host's phone.
-- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, and `useHost.ts` and `useGuest.ts` connect them to the screens.
+- `src/online`: online play. `protocol.ts` defines the messages between phones, `host.ts` the waiting room and seats (no network code, so it's tested directly), `peer.ts` the PeerJS connection, `ice.ts` the servers that help phones find a path (including the free relay), and `useHost.ts` and `useGuest.ts` connect them to the screens.
 - `src/components`: the dice table, scores, setup screen and dialogs.
 - `tests`: the scoring, rules, computer player and online room tests, run with Node's built-in test runner.
 
