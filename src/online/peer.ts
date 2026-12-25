@@ -14,6 +14,8 @@ import { newCode, PEER_PREFIX } from './protocol.ts';
 
 const loadPeer = () => import('peerjs').then((m) => m.Peer);
 
+export const SERVER_DOWN = 'Can’t reach the free connection service. Check your internet connection and try again.';
+
 const CANT_CONNECT =
   'Couldn’t connect to the host’s phone. Check that the host still has the game open on screen, then try again. If it keeps failing, try with both phones on the same Wi-Fi.';
 
@@ -31,7 +33,7 @@ function explain(type: string | undefined): string {
     case 'server-error':
     case 'socket-error':
     case 'socket-closed':
-      return 'Can’t reach the free connection service. Check your internet connection and try again.';
+      return SERVER_DOWN;
     default:
       return 'Something went wrong with the connection. Try again.';
   }
