@@ -931,6 +931,22 @@ select {
   .score-list-many .score-badge {
     display: none;
   }
+  /* Narrow columns: let a name (and "(you)") wrap onto a second line instead of cutting it off. */
+  .score-list-many .score-name-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    line-height: 1.2;
+  }
+  .score-list-many .score-you {
+    font-size: 0.8em;
+  }
+  .score-list-many .score-value {
+    font-size: 1rem;
+  }
 }
 
 .over-actions {

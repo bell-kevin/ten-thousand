@@ -83,7 +83,7 @@ export function DiceTable(props: Props) {
 
       {lastRound && (
         <p className="last-round">
-          <Flag size={16} aria-hidden="true" /> Last round: {player.kind === 'bot' ? `${player.name} needs` : 'you need'} more than {fmt(toBeat)} to win
+          <Flag size={16} aria-hidden="true" /> Last round: {(props.mine ?? player.kind !== 'bot') ? 'you need' : `${player.name} needs`} more than {fmt(toBeat)} to win
         </p>
       )}
 

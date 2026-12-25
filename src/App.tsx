@@ -256,7 +256,7 @@ export default function App() {
           onKeepAndRoll={play.keepAndRoll}
           onBank={play.bank}
           onNext={play.nextTurn}
-          mine={mine}
+          mine={mode === 'local' ? undefined : mine}
           canPass={mode !== 'join' || mine}
         />
         <Scoreboard game={game} connected={connected} me={me} />

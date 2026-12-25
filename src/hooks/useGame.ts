@@ -41,6 +41,9 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
 /** A person at this device (not a computer, and not someone on their own phone). */
 const atThisDevice = (p: Player) => p.kind === 'human' && !p.remote;
 
+/** How long the game waits for a dropped player to come back before the computer plays their turn. */
+export const AWAY_GRACE_MS = 20000;
+
 /**
  * Runs a game on this device. In an online game this is the host's phone:
  * `connected` lists the joined phones that are connected, and a person whose
@@ -82,10 +85,19 @@ export function useGame(settings: Settings, connected: string[] | null = null) {
     if (e.type === 'bust') {
       sounds.bust();
       if (settingsRef.current.vibrate) buzz([60, 40, 60]);
-    } else if (e.type === 'bank') sounds.bank();
-    else if (e.type === 'over') sounds.win();
+    } else if (e.type === 'bank') {
+      sounds.bank();
+      const up = next.players[next.current];
+      // The dice pass to someone at this phone: a soft cue (and a buzz in online games, where the phone isn't handed over).
+      if (next.phase !== 'over' && atThisDevice(up)) {
+        later(() => {
+          sounds.turn();
+          if (settingsRef.current.vibrate && next.players.some((p) => p.remote)) buzz(40);
+        }, 450);
+      }
+    } else if (e.type === 'over') sounds.win();
     else if (e.type === 'roll' && e.hot) sounds.hot();
-  }, []);
+  }, [later]);
 
   // Save after every change, so closing the tab keeps the game.
   useEffect(() => {
@@ -192,12 +204,24 @@ export function useGame(settings: Settings, connected: string[] | null = null) {
     const next = nextTurn(g);
     // A final bust ends the game just as a final bank does.
     commit(next, next.phase === 'over');
-    if (next.phase !== 'over') sounds.turn();
+    if (next.phase !== 'over') {
+      sounds.turn();
+      if (settingsRef.current.vibrate && atThisDevice(next.players[next.current]) && next.players.some((p) => p.remote)) buzz(40);
+    }
   }, [commit]);
 
   const current = game ? game.players[game.current] : null;
   const away = !!current?.remote && !(connected ?? []).includes(current.remote);
-  const botTurn = !!game && game.phase !== 'over' && (current?.kind === 'bot' || away);
+  // A dropped player gets a while to come back before the computer plays their turn.
+  const awayKey = away && game && game.phase !== 'over' ? `${game.turn}:${current?.remote}` : '';
+  const [graceOver, setGraceOver] = useState('');
+  useEffect(() => {
+    if (!awayKey) return;
+    const id = window.setTimeout(() => setGraceOver(awayKey), AWAY_GRACE_MS);
+    return () => window.clearTimeout(id);
+  }, [awayKey]);
+  const waiting = !!awayKey && graceOver !== awayKey;
+  const botTurn = !!game && game.phase !== 'over' && (current?.kind === 'bot' || (away && !waiting));
   const humanTurn = !!game && game.phase !== 'over' && !!current && atThisDevice(current) && !rolling;
 
   // Computer players: roll, think, show which dice they keep, then act.
@@ -279,8 +303,11 @@ export function useGame(settings: Settings, connected: string[] | null = null) {
     setup,
     selection,
     rolling,
-    botPick,
-    message,
+    // A pick the computer made for a player who has since come back no longer applies.
+    botPick: botTurn ? botPick : null,
+    message: waiting && current
+      ? { tone: 'info' as const, text: `Waiting for ${current.name} to come back. If they don’t, the computer plays for them in ${AWAY_GRACE_MS / 1000} seconds.` }
+      : message,
     hint,
     score,
     bankable,
