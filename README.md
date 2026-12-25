@@ -74,6 +74,7 @@ During the game:
 
 - **Your turn:** your phone plays a short sound and buzzes when your turn starts (if sound and vibration are on in Settings).
 - **If a phone drops:** it gets back into the game by itself, with the same seat and score. Coming back from another app, a phone opens a fresh connection at once and keeps whichever answers first, so it's usually back within a moment. A phone in the background keeps trying quietly, and checks again as soon as its screen comes back on.
+- **A tap as the connection drops:** if a player taps Roll, Keep or Bank just as their connection drops, the phone sends it again once it's back, unless the host already got it.
 - **While someone is away:** the game waits 20 seconds for them ("Waiting for Ann to come back"). If they're still gone, the computer plays their turns until they're back.
 - **Reconnect:** this button only shows if a phone can't get back in for about a minute with its screen on. Even then, the phone keeps trying by itself every few seconds for 15 minutes.
 - **If the host's page closes:** when the host opens the game again on the same phone, the start screen offers **Resume online game (room ABCDE)**. It brings back the same room code, seats, scores and turn, and the other phones get back in by themselves. Getting the room code back can take up to a minute while the free server lets go of the old one. Resume is offered for 30 minutes, but not after the host closes the room on purpose, and **Host a game** asks first before starting a new room in its place.

@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canBankWith, selectionScore } from '../engine/rules.ts';
-import type { Rules } from '../engine/types.ts';
+import type { Game, Rules } from '../engine/types.ts';
 import type { Message } from '../lib/messages.ts';
 import { bestSelection, selectionHint } from '../lib/play.ts';
 import type { Settings } from '../lib/settings.ts';
@@ -12,7 +12,7 @@ import { buzz, sounds } from '../lib/sound.ts';
 import { load, loadRaw, save } from '../lib/storage.ts';
 import type { GuestNetwork } from './peer.ts';
 import { joinRoom, SERVER_DOWN } from './peer.ts';
-import type { LobbySeat, Snapshot } from './protocol.ts';
+import type { GuestMessage, LobbySeat, Snapshot } from './protocol.ts';
 import { newToken, PROTOCOL, readHostMessage } from './protocol.ts';
 
 const TOKEN_KEY = 'ten-thousand:token';
@@ -42,6 +42,11 @@ function myToken(): string {
   save(TOKEN_KEY, { token });
   return token;
 }
+
+/** Where a game stands: a tap is spent once any of these change. */
+const turnKeyOf = (g: Game) => `${g.turn}:${g.rolls}:${g.phase}`;
+/** How long an unanswered tap is worth sending again after getting back in. */
+const TAP_KEEP_MS = 60000;
 
 export type GuestPhase = 'idle' | 'connecting' | 'lobby' | 'playing' | 'ended';
 
@@ -89,6 +94,10 @@ export function useGuest(settings: Settings) {
   const welcomedAt = useRef(0);
   const roomCode = useRef('');
   const again = useRef<() => void>(() => {});
+  /** The last tap that the host's game hasn't shown yet, sent again if the link died before it got there. */
+  const pendingTap = useRef<{ msg: GuestMessage; key: string; at: number } | null>(null);
+  /** Set when a link has just been let in, so the game that follows can tell whether a tap was lost. */
+  const justIn = useRef(false);
   /** A spare link opened when the page comes back, used only if it opens before the old link answers. */
   const spare = useRef<GuestNetwork | null>(null);
   /** Bumped to call off a spare link that's still on its way. */
@@ -214,6 +223,7 @@ export function useGuest(settings: Settings) {
             const m = readHostMessage(raw);
             if (!m || net.current !== mine.n) return;
             if (m.t === 'welcome') {
+              if (pendingTap.current) justIn.current = true;
               // The link in use answered, so a spare still on its way isn't needed.
               if (spare.current !== mine.n) dropSpare();
               inRoom.current = true;
@@ -231,6 +241,18 @@ export function useGuest(settings: Settings) {
               setSnap(null);
               setPhase('lobby');
             } else if (m.t === 'state') {
+              const tap = pendingTap.current;
+              if (tap) {
+                const g = m.snap.game;
+                if (m.snap.rolling || turnKeyOf(g) !== tap.key || Date.now() - tap.at > TAP_KEEP_MS) {
+                  // The host acted on it (or moved on): nothing to send again.
+                  pendingTap.current = null;
+                } else if (justIn.current && g.players[g.current]?.remote === token) {
+                  // Back in, and the game is just where it was when this player tapped: the tap was lost on the old link.
+                  mine.n?.send(tap.msg);
+                }
+              }
+              justIn.current = false;
               setSnap(m.snap);
               setPhase('playing');
             } else if (m.t === 'refused' || m.t === 'closed') {
@@ -500,7 +522,9 @@ export function useGuest(settings: Settings) {
 
   const act = (a: 'roll' | 'keep' | 'bank' | 'next') => {
     sounds.unlock();
-    net.current?.send({ t: 'act', act: a, indices: a === 'keep' || a === 'bank' ? selection : undefined });
+    const msg: GuestMessage = { t: 'act', act: a, indices: a === 'keep' || a === 'bank' ? selection : undefined };
+    if (game) pendingTap.current = { msg, key: turnKeyOf(game), at: Date.now() };
+    net.current?.send(msg);
   };
 
   return {
