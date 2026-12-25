@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CircleHelp, Home, Loader2, Settings as SettingsIcon, Volume2, VolumeX, Wifi } from 'lucide-react';
+import { CircleHelp, Home, Loader2, RefreshCw, Settings as SettingsIcon, Volume2, VolumeX, Wifi } from 'lucide-react';
 import { DiceTable } from './components/DiceTable.tsx';
 import { Dialog } from './components/Dialog.tsx';
 import { GameOver } from './components/GameOver.tsx';
@@ -12,6 +12,7 @@ import { Logo, SetupScreen } from './components/SetupScreen.tsx';
 import type { Rules } from './engine/types.ts';
 import { DEFAULT_RULES } from './engine/types.ts';
 import { loadSavedGame, useGame } from './hooks/useGame.ts';
+import { useNewVersion } from './hooks/useNewVersion.ts';
 import { useWakeLock } from './hooks/useWakeLock.ts';
 import type { Settings } from './lib/settings.ts';
 import { loadSettings, saveSettings } from './lib/settings.ts';
@@ -78,6 +79,20 @@ export default function App() {
   }, [mode, g.game, g.rolling, g.botPick, g.message, g.selection, host.room.connected, broadcast]);
 
   // Keep the screen on while hosting or playing online, so the game doesn't stall.
+  // Offer a newer version only where reloading can't cost anyone a game: never while hosting or joined
+  // to a room, and in a local game only once it's over (local games are saved and resume anyway).
+  const newer = useNewVersion();
+  const offerReload =
+    newer &&
+    (mode === 'local' ? !g.game || g.game.phase === 'over' : mode === 'join' ? guest.phase === 'idle' || guest.phase === 'ended' : false);
+  const reloadNotice = offerReload ? (
+    <div className="update-banner" role="status">
+      <span>A newer version of the game is ready.</span>
+      <button className="btn btn-primary" onClick={() => window.location.reload()}>
+        <RefreshCw size={18} aria-hidden="true" /> Reload
+      </button>
+    </div>
+  ) : null;
   useWakeLock(mode === 'host' ? host.room.status === 'open' : mode === 'join' && (guest.phase === 'lobby' || guest.phase === 'playing'));
 
   // On a joined phone the game comes from the host; otherwise it runs here.
@@ -212,7 +227,10 @@ export default function App() {
     return (
       <div className="app">
         {topBar}
-        <main className="setup-wrap">{screen}</main>
+        <main className="setup-wrap">
+          {reloadNotice}
+          {screen}
+        </main>
         {dialogs}
       </div>
     );
@@ -228,6 +246,7 @@ export default function App() {
     <div className="app">
       {topBar}
       <main className="game">
+        {reloadNotice}
         {mode !== 'local' && (
           <p className="online-strip" role="status">
             {mode === 'join' && guest.rejoining ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Wifi size={16} aria-hidden="true" />}
