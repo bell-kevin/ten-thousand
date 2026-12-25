@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Bot, LogIn, Play, Plus, RotateCcw, Trash2, User, Users, Wifi } from 'lucide-react';
+import { Activity, Bot, LogIn, Play, Plus, RotateCcw, Trash2, User, Users, Wifi } from 'lucide-react';
 import type { BotLevel, PlayerSetup, Rules } from '../engine/types.ts';
 import { DEFAULT_RULES } from '../engine/types.ts';
 import type { Setup } from '../hooks/useGame.ts';
 import { SEAT_COLORS } from '../lib/format.ts';
 import { validSeats, validRules } from '../lib/validateSave.ts';
 import { load, save } from '../lib/storage.ts';
+import { ConnectionCheck } from './ConnectionCheck.tsx';
 import { DieFace } from './Die.tsx';
 import { RuleFields } from './RuleFields.tsx';
 
@@ -63,6 +64,7 @@ interface Props {
 }
 
 export function SetupScreen({ onStart, onResume, resumeLabel, onResumeOnline, resumeOnlineLabel, onHost, onJoin }: Props) {
+  const [checking, setChecking] = useState(false);
   const [state, setState] = useState<Stored>(() => {
     const saved = load<Stored>(KEY, DEFAULTS);
     const seats = validSeats(saved.seats) ? saved.seats : DEFAULTS.seats;
@@ -113,6 +115,10 @@ export function SetupScreen({ onStart, onResume, resumeLabel, onResumeOnline, re
             <LogIn size={18} aria-hidden="true" /> <span>Join with a code</span>
           </button>
         </div>
+        <button className="btn btn-ghost check-open" onClick={() => setChecking(true)}>
+          <Activity size={18} aria-hidden="true" /> Check this phone’s connection
+        </button>
+        <ConnectionCheck open={checking} onClose={() => setChecking(false)} />
       </section>
 
       <section className="card">

@@ -72,6 +72,8 @@ export function useGuest(settings: Settings) {
   const [token] = useState(myToken);
   /** True while the phone is getting back into the room by itself after a drop. */
   const [rejoining, setRejoining] = useState(false);
+  /** Whether the link to the host goes directly or through the relay. */
+  const [path, setPath] = useState<'direct' | 'relay' | null>(null);
   const net = useRef<GuestNetwork | null>(null);
   /** Set once the host has said why we're done, so the hang-up that follows doesn't replace the reason. */
   const told = useRef(false);
@@ -420,6 +422,23 @@ export function useGuest(settings: Settings) {
     };
   }, [inGame, join, token, stop, dropped, connect]);
 
+  // Find out now and then whether the link goes directly or through the relay, to show it.
+  useEffect(() => {
+    if (!inGame) return;
+    let live = true;
+    const look = () =>
+      void (net.current?.path() ?? Promise.resolve(null)).then((p) => {
+        if (live && p) setPath(p);
+      });
+    const first = window.setTimeout(look, 1500);
+    const tick = window.setInterval(look, 10000);
+    return () => {
+      live = false;
+      window.clearTimeout(first);
+      window.clearInterval(tick);
+    };
+  }, [inGame]);
+
   // Still trying quietly behind the "can't reach" screen: try at once when the screen comes back on.
   useEffect(() => {
     if (phase !== 'ended') return;
@@ -537,6 +556,7 @@ export function useGuest(settings: Settings) {
     leave,
     reconnect,
     rejoining,
+    path,
     connected: snap?.connected ?? [],
     view: {
       game,
