@@ -1,15 +1,21 @@
 /**
  * The network for online play, using PeerJS: phones talk to each other
  * directly over WebRTC, and PeerJS's free public server (0.peerjs.com) only
- * introduces them. Nothing to sign up for and nothing to pay. PeerJS is
+ * introduces them. When a direct path can't be found (common on mobile data),
+ * a free relay passes the messages along (see ice.ts). Nothing to sign up for
+ * and nothing to pay. PeerJS is
  * loaded only when someone hosts or joins, so the rest of the game stays light.
  */
 import type { DataConnection, Peer } from 'peerjs';
 import type { HostSession, Link } from './host.ts';
 import type { GuestMessage } from './protocol.ts';
+import { iceServers } from './ice.ts';
 import { newCode, PEER_PREFIX } from './protocol.ts';
 
 const loadPeer = () => import('peerjs').then((m) => m.Peer);
+
+const CANT_CONNECT =
+  'Couldn’t connect to the host’s phone. Check that the host still has the game open on screen, then try again. If it keeps failing, try with both phones on the same Wi-Fi.';
 
 /** PeerJS errors about the line to the introduction server, not about the link between phones. */
 const SERVER_TROUBLE = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected']);
@@ -38,10 +44,10 @@ export interface HostNetwork {
 
 /** Opens a room for joined phones. Tries a new code if the first is taken. */
 export async function hostRoom(session: HostSession, onError: (text: string | null) => void): Promise<HostNetwork> {
-  const PeerCtor = await loadPeer();
+  const [PeerCtor, servers] = await Promise.all([loadPeer(), iceServers()]);
   for (let attempt = 0; attempt < 4; attempt++) {
     const code = newCode();
-    const peer: Peer = new PeerCtor(PEER_PREFIX + code, { debug: 0 });
+    const peer: Peer = new PeerCtor(PEER_PREFIX + code, { debug: 0, config: { iceServers: servers } });
     const result = await new Promise<'ok' | 'taken' | string>((resolve) => {
       peer.once('open', () => resolve('ok'));
       peer.once('error', (err: { type?: string }) => resolve(err.type === 'unavailable-id' ? 'taken' : explain(err.type)));
@@ -135,9 +141,10 @@ export interface GuestNetwork {
 
 /** Connects to a host's room. */
 export async function joinRoom(code: string, handlers: GuestHandlers): Promise<GuestNetwork> {
-  const PeerCtor = await loadPeer();
-  const peer: Peer = new PeerCtor({ debug: 0 });
+  const [PeerCtor, servers] = await Promise.all([loadPeer(), iceServers()]);
+  const peer: Peer = new PeerCtor({ debug: 0, config: { iceServers: servers } });
   let conn: DataConnection | null = null;
+  let opened = false;
   let ended = false;
   const end = (reason?: string) => {
     if (ended) return;
@@ -146,20 +153,20 @@ export async function joinRoom(code: string, handlers: GuestHandlers): Promise<G
     handlers.close(reason);
     setTimeout(() => peer.destroy(), 300);
   };
-  // Phones on some networks can't reach each other directly; don't leave them waiting forever.
-  const timer = window.setTimeout(
-    () => end('Couldn’t reach the host’s phone. Some networks block direct connections between phones; try switching one phone between Wi-Fi and mobile data.'),
-    20000,
-  );
+  // Going through the relay can take a while to set up, but don't leave anyone waiting forever.
+  const timer = window.setTimeout(() => end(CANT_CONNECT), 30000);
   peer.on('open', () => {
     conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
     conn.on('open', () => {
+      opened = true;
       window.clearTimeout(timer);
       handlers.open();
     });
     conn.on('data', (data) => handlers.message(data));
-    conn.on('close', () => end());
-    conn.on('error', () => end());
+    // Before the link opens, a close or error means the phones couldn't find a way to each other,
+    // not that a working game was lost.
+    conn.on('close', () => end(opened ? undefined : CANT_CONNECT));
+    conn.on('error', () => end(opened ? undefined : CANT_CONNECT));
   });
   peer.on('disconnected', () => {
     // Already connected phones keep playing; only reconnect to the introduction server if still trying.
