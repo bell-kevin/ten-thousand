@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotLevel, Rules } from '../engine/types.ts';
 import { HostSession } from './host.ts';
 import type { HostNetwork } from './peer.ts';
+import type { HostedRoom } from './hostedRoom.ts';
+import { openElsewhere } from './hostedRoom.ts';
 import { hostRoom } from './peer.ts';
 import type { GuestMessage, LobbySeat, Snapshot } from './protocol.ts';
 
@@ -32,24 +34,42 @@ export function useHost() {
   }, []);
 
   const open = useCallback(
-    async (hostName: string, rules: Rules) => {
+    /** Opens a new room, or with `saved`, picks a saved room back up with the same code and seats. */
+    async (hostName: string, rules: Rules, saved?: HostedRoom): Promise<boolean> => {
       net.current?.stop();
       const s = new HostSession(hostName, rules, {
         change: mirror,
         action: (token, m) => action.current(token, m),
       });
+      if (saved) s.restore(saved.seats, saved.game !== null);
       session.current = s;
-      setRoom({ ...OFF, status: 'opening', seats: s.seats.map((x) => ({ ...x })), rules });
+      setRoom({ ...OFF, status: 'opening', seats: s.seats.map((x) => ({ ...x })), rules, code: saved?.code ?? null });
       try {
-        const n = await hostRoom(s, (error) => setRoom((r) => ({ ...r, error })));
+        const n = await hostRoom(
+          s,
+          (error) => setRoom((r) => ({ ...r, error })),
+          saved
+            ? {
+                code: saved.code,
+                stillTrying: () =>
+                  session.current !== s
+                    ? 'Stopped.'
+                    : openElsewhere(saved.code)
+                      ? `Room ${saved.code} is still open in another tab or window. Go back to that one, or start a new room here.`
+                      : null,
+              }
+            : undefined,
+        );
         if (session.current !== s) {
           n.stop();
-          return;
+          return false;
         }
         net.current = n;
         setRoom((r) => ({ ...r, status: 'open', code: n.code, error: null }));
+        return true;
       } catch (e) {
         if (session.current === s) setRoom((r) => ({ ...r, status: 'error', error: e instanceof Error ? e.message : String(e) }));
+        return false;
       }
     },
     [mirror],

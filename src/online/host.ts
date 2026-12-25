@@ -185,6 +185,17 @@ export class HostSession {
     this.changed();
   }
 
+  /**
+   * Picks a saved room back up after the host's page was closed or reloaded:
+   * the same seats, every joined phone counted as away until it says hello again.
+   */
+  restore(seats: LobbySeat[], started: boolean): void {
+    this.seats = seats.map((s) => ({ ...s, connected: s.kind !== 'guest' }));
+    this.started = started;
+    this.last = null;
+    this.changed();
+  }
+
   /** Sends the game to every joined phone. */
   broadcast(snap: Snapshot): void {
     this.last = snap;

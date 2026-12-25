@@ -53,13 +53,16 @@ interface Props {
   onStart: (setup: Setup) => void;
   onResume?: () => void;
   resumeLabel?: string;
+  /** Pick back up a room this phone was hosting when its page closed. */
+  onResumeOnline?: () => void;
+  resumeOnlineLabel?: string;
   /** Opens a room for friends on their own phones. */
   onHost: () => void;
   /** Joins a friend's room with a code. */
   onJoin: () => void;
 }
 
-export function SetupScreen({ onStart, onResume, resumeLabel, onHost, onJoin }: Props) {
+export function SetupScreen({ onStart, onResume, resumeLabel, onResumeOnline, resumeOnlineLabel, onHost, onJoin }: Props) {
   const [state, setState] = useState<Stored>(() => {
     const saved = load<Stored>(KEY, DEFAULTS);
     const seats = validSeats(saved.seats) ? saved.seats : DEFAULTS.seats;
@@ -86,6 +89,12 @@ export function SetupScreen({ onStart, onResume, resumeLabel, onHost, onJoin }: 
         <h1>Ten Thousand</h1>
         <p>The classic push-your-luck dice game. Keep scoring dice, roll the rest, and bank before you bust.</p>
       </div>
+
+      {onResumeOnline && (
+        <button className="btn btn-primary btn-big" onClick={onResumeOnline}>
+          <RotateCcw size={20} aria-hidden="true" /> {resumeOnlineLabel ?? 'Resume online game'}
+        </button>
+      )}
 
       {onResume && (
         <button className="btn btn-primary btn-big" onClick={onResume}>
