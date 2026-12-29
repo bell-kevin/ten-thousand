@@ -19,6 +19,8 @@ export interface HostRoom {
   connected: string[];
 }
 
+const REPLACED = 'This room was opened again in another tab or window, so this one stepped aside.';
+
 const OFF: HostRoom = { status: 'off', code: null, error: null, seats: [], rules: null, connected: [] };
 
 export function useHost() {
@@ -47,7 +49,15 @@ export function useHost() {
       try {
         const n = await hostRoom(
           s,
-          (error) => setRoom((r) => ({ ...r, error })),
+          {
+            problem: (error) => setRoom((r) => (session.current === s ? { ...r, error } : r)),
+            replaced: () => {
+              if (session.current !== s) return;
+              session.current = null;
+              net.current = null;
+              setRoom((r) => ({ ...r, status: 'error', connected: [], error: REPLACED }));
+            },
+          },
           saved
             ? {
                 code: saved.code,

@@ -4,16 +4,16 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canBankWith, selectionScore } from '../engine/rules.ts';
-import type { Game, Rules } from '../engine/types.ts';
+import type { Rules } from '../engine/types.ts';
 import type { Message } from '../lib/messages.ts';
 import { bestSelection, selectionHint } from '../lib/play.ts';
 import type { Settings } from '../lib/settings.ts';
 import { buzz, sounds } from '../lib/sound.ts';
 import { load, loadRaw, save } from '../lib/storage.ts';
-import type { GuestNetwork } from './peer.ts';
+import type { GuestNetwork, Path } from './peer.ts';
 import { joinRoom, SERVER_DOWN } from './peer.ts';
 import type { GuestMessage, LobbySeat, Snapshot } from './protocol.ts';
-import { newToken, PROTOCOL, readHostMessage } from './protocol.ts';
+import { newToken, PROTOCOL, readHostMessage, turnKeyOf } from './protocol.ts';
 
 const TOKEN_KEY = 'ten-thousand:token';
 /** Which tab of this browser last got into which room. Tabs share the token, so only one can hold the seat. */
@@ -43,8 +43,6 @@ function myToken(): string {
   return token;
 }
 
-/** Where a game stands: a tap is spent once any of these change. */
-const turnKeyOf = (g: Game) => `${g.turn}:${g.rolls}:${g.phase}`;
 /** How long an unanswered tap is worth sending again after getting back in. */
 const TAP_KEEP_MS = 60000;
 
@@ -72,8 +70,8 @@ export function useGuest(settings: Settings) {
   const [token] = useState(myToken);
   /** True while the phone is getting back into the room by itself after a drop. */
   const [rejoining, setRejoining] = useState(false);
-  /** Whether the link to the host goes directly or through the relay. */
-  const [path, setPath] = useState<'direct' | 'relay' | null>(null);
+  /** Whether the link to the host goes directly or over the backup. */
+  const [path, setPath] = useState<Path | null>(null);
   const net = useRef<GuestNetwork | null>(null);
   /** Set once the host has said why we're done, so the hang-up that follows doesn't replace the reason. */
   const told = useRef(false);
@@ -98,7 +96,8 @@ export function useGuest(settings: Settings) {
   const again = useRef<() => void>(() => {});
   /** The last tap that the host's game hasn't shown yet, sent again if the link died before it got there. */
   const pendingTap = useRef<{ msg: GuestMessage; key: string; at: number } | null>(null);
-  /** Set when a link has just been let in, so the game that follows can tell whether a tap was lost. */
+  /** Set when a new link says hello, and then when it has just been let in, so the game that follows can tell whether a tap was lost. */
+  const newLink = useRef(false);
   const justIn = useRef(false);
   /** A spare link opened when the page comes back, used only if it opens before the old link answers. */
   const spare = useRef<GuestNetwork | null>(null);
@@ -204,7 +203,7 @@ export function useGuest(settings: Settings) {
       }
       const mine: { n: GuestNetwork | null } = { n: null };
       try {
-        const n = await joinRoom(code, {
+        const n = joinRoom(code, {
           open: () => {
             if (!mine.n) return;
             if (asSpare) {
@@ -219,13 +218,23 @@ export function useGuest(settings: Settings) {
               checkSent.current = Date.now();
               checkWait.current = CHECK_WAIT_MS;
             }
+            newLink.current = true;
+            mine.n.send({ t: 'hello', v: PROTOCOL, name, token });
+          },
+          moved: () => {
+            // The direct way opened after all. Saying hello on it moves the seat over from the backup.
+            if (!mine.n || net.current !== mine.n) return;
+            newLink.current = true;
+            checkSent.current = Date.now();
+            checkWait.current = CHECK_WAIT_MS;
             mine.n.send({ t: 'hello', v: PROTOCOL, name, token });
           },
           message: (raw) => {
             const m = readHostMessage(raw);
             if (!m || net.current !== mine.n) return;
             if (m.t === 'welcome') {
-              if (pendingTap.current) justIn.current = true;
+              if (pendingTap.current && newLink.current) justIn.current = true;
+              newLink.current = false;
               // The link in use answered, so a spare still on its way isn't needed.
               if (spare.current !== mine.n) dropSpare();
               inRoom.current = true;
@@ -298,7 +307,7 @@ export function useGuest(settings: Settings) {
           },
         },
         // Getting back in by itself: give up on one try sooner, since another follows.
-        automatic ? 15000 : 30000,
+        automatic ? 15000 : 20000,
       );
         mine.n = n;
         if (asSpare) {
@@ -422,18 +431,13 @@ export function useGuest(settings: Settings) {
     };
   }, [inGame, join, token, stop, dropped, connect]);
 
-  // Find out now and then whether the link goes directly or through the relay, to show it.
+  // Look now and then whether the link goes directly or over the backup, to show it.
   useEffect(() => {
     if (!inGame) return;
-    let live = true;
-    const look = () =>
-      void (net.current?.path() ?? Promise.resolve(null)).then((p) => {
-        if (live && p) setPath(p);
-      });
-    const first = window.setTimeout(look, 1500);
-    const tick = window.setInterval(look, 10000);
+    const look = () => setPath((p) => net.current?.path() ?? p);
+    const first = window.setTimeout(look, 200);
+    const tick = window.setInterval(look, 2000);
     return () => {
-      live = false;
       window.clearTimeout(first);
       window.clearInterval(tick);
     };
@@ -541,7 +545,7 @@ export function useGuest(settings: Settings) {
 
   const act = (a: 'roll' | 'keep' | 'bank' | 'next') => {
     sounds.unlock();
-    const msg: GuestMessage = { t: 'act', act: a, indices: a === 'keep' || a === 'bank' ? selection : undefined };
+    const msg: GuestMessage = { t: 'act', act: a, indices: a === 'keep' || a === 'bank' ? selection : undefined, ...(game ? { at: turnKeyOf(game) } : {}) };
     if (game) pendingTap.current = { msg, key: turnKeyOf(game), at: Date.now() };
     net.current?.send(msg);
   };
