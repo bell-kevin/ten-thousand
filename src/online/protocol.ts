@@ -58,7 +58,13 @@ export interface Snapshot {
 export type GuestMessage =
   | { t: 'hello'; v: number; name: string; token: string }
   | { t: 'select'; indices: number[] }
-  | { t: 'act'; act: 'roll' | 'keep' | 'bank' | 'next'; indices?: number[] };
+  | {
+      t: 'act';
+      act: 'roll' | 'keep' | 'bank' | 'next';
+      indices?: number[];
+      /** Where the game stood when the player tapped (see turnKeyOf). Older versions leave it out. */
+      at?: string;
+    };
 
 export type HostMessage =
   | { t: 'welcome'; token: string }
@@ -66,6 +72,9 @@ export type HostMessage =
   | { t: 'state'; snap: Snapshot }
   | { t: 'refused'; reason: string }
   | { t: 'closed' };
+
+/** Where a game stands: a tap is spent once any of these change, so one that arrives twice counts once. */
+export const turnKeyOf = (g: Game): string => `${g.turn}:${g.rolls}:${g.phase}`;
 
 export const cleanName = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '');
 
@@ -79,7 +88,12 @@ export function readGuestMessage(raw: unknown): GuestMessage | null {
   }
   if (m.t === 'select') return { t: 'select', indices: Array.isArray(m.indices) ? (m.indices as number[]) : [] };
   if (m.t === 'act' && (m.act === 'roll' || m.act === 'keep' || m.act === 'bank' || m.act === 'next')) {
-    return { t: 'act', act: m.act, indices: Array.isArray(m.indices) ? (m.indices as number[]) : undefined };
+    return {
+      t: 'act',
+      act: m.act,
+      indices: Array.isArray(m.indices) ? (m.indices as number[]) : undefined,
+      ...(typeof m.at === 'string' ? { at: m.at.slice(0, 40) } : {}),
+    };
   }
   return null;
 }

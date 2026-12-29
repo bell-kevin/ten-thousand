@@ -24,6 +24,7 @@ import { useGuest } from './online/useGuest.ts';
 import type { HostedRoom } from './online/hostedRoom.ts';
 import { clearHostedRoom, loadHostedRoom, saveHostedRoom, touchHostedRoom, TOUCH_EVERY_MS } from './online/hostedRoom.ts';
 import { holdRoom, hostedElsewhere } from './online/roomTabs.ts';
+import type { HostRoom } from './online/useHost.ts';
 import { useHost } from './online/useHost.ts';
 
 const THEME = { light: '#f3efe6', dark: '#11151a' };
@@ -334,10 +335,12 @@ export default function App() {
           <p className="online-strip" role="status">
             {mode === 'join' && guest.rejoining ? <Loader2 size={16} className="spin" aria-hidden="true" /> : <Wifi size={16} aria-hidden="true" />}
             {mode === 'host'
-              ? `Online game, room ${host.room.code ?? ''}. ${connectedText(game.players.filter((p) => p.remote).length, host.room.connected.length)}`
+              ? host.room.status === 'error'
+                ? host.room.error
+                : `Online game, room ${host.room.code ?? ''}. ${hostText(host.room, game.players.filter((p) => p.remote).length)}`
               : guest.rejoining
                 ? 'The connection dropped. Getting back in…'
-                : `Online game hosted by ${hostName}.${guest.path === 'relay' ? ' Connected through the relay.' : guest.path === 'direct' ? ' Connected directly.' : ''}`}
+                : `Online game hosted by ${hostName}.${guest.path === 'backup' ? ' Connected over the backup.' : guest.path === 'direct' ? ' Connected directly.' : ''}`}
           </p>
         )}
         {mode === 'join' && guest.phase === 'ended' && <GuestEnded guest={guest} onBack={toLocal} />}
@@ -413,6 +416,11 @@ export default function App() {
       </Dialog>
     </div>
   );
+}
+
+/** What the host's strip says about the other phones. Trouble with the line only matters while someone is missing. */
+function hostText(room: HostRoom, phones: number): string {
+  return room.error && room.connected.length < phones ? room.error : connectedText(phones, room.connected.length);
 }
 
 function connectedText(phones: number, connected: number): string {

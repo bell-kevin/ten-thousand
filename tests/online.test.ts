@@ -6,7 +6,7 @@ import { cleanIndices } from '../src/lib/play.ts';
 import type { Link } from '../src/online/host.ts';
 import { HostSession } from '../src/online/host.ts';
 import type { HostMessage, Snapshot } from '../src/online/protocol.ts';
-import { CODE_ALPHABET, CODE_LENGTH, isCode, joinLink, newCode, normalizeCode, PROTOCOL, readGuestMessage, readHostMessage } from '../src/online/protocol.ts';
+import { CODE_ALPHABET, CODE_LENGTH, isCode, joinLink, newCode, normalizeCode, PROTOCOL, readGuestMessage, readHostMessage, turnKeyOf } from '../src/online/protocol.ts';
 
 class FakeLink implements Link {
   sent: HostMessage[] = [];
@@ -238,4 +238,13 @@ test('messages from other phones are checked before use', () => {
   assert.ok(readHostMessage({ t: 'state', snap: snap() }));
   assert.equal(readHostMessage({ t: 'refused', reason: 'x'.repeat(500) })!.t, 'refused');
   assert.equal(readHostMessage({ t: 'whatever' }), null);
+});
+
+test('a tap says where the game stood, so one that arrives twice counts once', () => {
+  const g = createGame([{ name: 'Kevin', kind: 'human', level: 'normal' }, { name: 'Ann', kind: 'human', level: 'normal' }]);
+  assert.equal(turnKeyOf(g), `${g.turn}:0:ready`);
+  assert.deepEqual(readGuestMessage({ t: 'act', act: 'roll', at: '3:1:choosing' }), { t: 'act', act: 'roll', indices: undefined, at: '3:1:choosing' });
+  // Older versions leave it out, and are still understood.
+  assert.deepEqual(readGuestMessage({ t: 'act', act: 'roll' }), { t: 'act', act: 'roll', indices: undefined });
+  assert.deepEqual(readGuestMessage({ t: 'act', act: 'roll', at: 5 }), { t: 'act', act: 'roll', indices: undefined });
 });

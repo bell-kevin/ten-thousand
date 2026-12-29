@@ -11,6 +11,7 @@ import type { Game, Player, PlayerSetup, Rules } from '../engine/types.ts';
 import { describe, turnLabel, type Message } from '../lib/messages.ts';
 import { bestSelection, cleanIndices, selectionHint } from '../lib/play.ts';
 import type { GuestMessage } from '../online/protocol.ts';
+import { turnKeyOf } from '../online/protocol.ts';
 import { cryptoRng } from '../lib/random.ts';
 import type { Settings } from '../lib/settings.ts';
 import { timing } from '../lib/settings.ts';
@@ -280,6 +281,8 @@ export function useGame(settings: Settings, connected: string[] | null = null) {
         if (g.phase === 'choosing') setSelection(cleanIndices(m.indices).filter((i) => !g.dice[i].kept));
         return;
       }
+      // A tap that was sent again after a drop may arrive when the first one has already counted.
+      if (m.at !== undefined && m.at !== turnKeyOf(g)) return;
       const indices = cleanIndices(m.indices);
       if (m.act === 'roll') doRoll();
       else if (m.act === 'keep') doKeepAndRoll(indices);

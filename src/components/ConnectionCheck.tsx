@@ -8,27 +8,27 @@ const LINES: { key: Exclude<keyof CheckResult, 'browser'>; label: string; yes: s
   {
     key: 'server',
     label: 'Free connection service',
-    yes: 'Reachable. Phones can find each other.',
-    no: 'Can’t be reached from this network right now. Online play won’t start until it can.',
-  },
-  {
-    key: 'relay',
-    label: 'Free relay',
-    yes: 'Answers. Phones that can’t reach each other directly, as often on mobile data, can still play.',
-    no: 'No answer from this network. Phones on mobile data may not be able to join each other.',
+    yes: 'Reachable. It introduces the phones to each other.',
+    no: 'Can’t be reached from this network right now. Phones can only meet over the backup until it can.',
   },
   {
     key: 'direct',
     label: 'Direct connections',
-    yes: 'This network allows them, so phones will usually connect directly.',
-    no: 'This network may block them, so phones will need the relay.',
+    yes: 'This network shows this phone’s public address, so phones can often connect directly.',
+    no: 'This network seems to block them, so this phone will need the backup.',
+  },
+  {
+    key: 'backup',
+    label: 'Backup connection',
+    yes: 'Works. A test message got through, so phones that can’t reach each other directly, as often on mobile data, can still play.',
+    no: 'The test message didn’t get through. On this network, phones can only play if they reach each other directly.',
   },
 ];
 
 function summary(r: CheckResult): string {
-  if (r.browser === 'no') return 'This browser can’t make the connections online play needs. Try an up-to-date Chrome, Safari, Firefox or Edge.';
-  if (r.server === 'no') return 'This phone can’t reach the free connection service right now. Try again in a little while, or on another network.';
-  if (r.relay === 'yes') return 'This phone is ready for online play, including on mobile data.';
+  if (r.backup === 'yes') return 'This phone is ready for online play, including on mobile data.';
+  if (r.browser === 'no') return 'This browser can’t connect straight to other phones, and the backup didn’t answer. Try an up-to-date Chrome, Safari, Firefox or Edge.';
+  if (r.server === 'no') return 'This phone can’t play online on this network right now. Check your internet connection, or try again in a little while.';
   if (r.direct === 'yes') return 'This phone is ready for online play when the other phones can reach it directly, as on the same Wi-Fi.';
   return 'This phone may have trouble playing online on this network. Try the same Wi-Fi as the others.';
 }
@@ -94,7 +94,7 @@ export function ConnectionCheck({ open, onClose }: { open: boolean; onClose: () 
         })}
       </ul>
       <p role="status">{result ? summary(result) : 'This takes up to 10 seconds.'}</p>
-      <p className="muted small">Run it on each phone, on the network it will play on (Wi-Fi off to test mobile data). During a game, a joined phone shows whether it’s connected directly or through the relay.</p>
+      <p className="muted small">Run it on each phone, on the network it will play on (Wi-Fi off to test mobile data). During a game, a joined phone shows whether it’s connected directly or over the backup.</p>
     </Dialog>
   );
 }
